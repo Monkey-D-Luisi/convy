@@ -60,6 +60,10 @@ public class UpdateItemCommandHandler : IRequestHandler<UpdateItemCommand, Resul
             return Result.Failure(Error.Forbidden("You are not a member of this household."));
 
         var title = _textNormalizer.NormalizeTitle(request.Title);
+        var existingByTitle = await _itemRepository.ByTitleAsync(request.ListId, cancellationToken);
+        if (existingByTitle.TryGetValue(ShoppingProducts.Key(title), out var existing) && existing.Id != item.Id)
+            return Result.Failure(Error.Conflict("This product already exists in this list."));
+
         var normalizedTitle = _textNormalizer.NormalizeForComparison(title);
         item.Update(title, normalizedTitle, request.Quantity, request.Unit, request.Note);
 

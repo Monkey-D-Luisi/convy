@@ -55,8 +55,8 @@ public class CreateItemCommandHandler : IRequestHandler<CreateItemCommand, Resul
 
         var title = _textNormalizer.NormalizeTitle(request.Title);
         var normalizedTitle = _textNormalizer.NormalizeForComparison(title);
-        var existing = await FindExistingByNormalizedTitleAsync(request.ListId, normalizedTitle, cancellationToken);
-        if (existing is not null)
+        var existingByTitle = await _itemRepository.ByTitleAsync(request.ListId, cancellationToken);
+        if (existingByTitle.TryGetValue(ShoppingProducts.Key(title), out var existing))
         {
             if (!existing.IsCompleted)
                 return Result<Guid>.Success(existing.Id);
@@ -98,22 +98,6 @@ public class CreateItemCommandHandler : IRequestHandler<CreateItemCommand, Resul
 
         return Result<Guid>.Success(item.Id);
     }
-
-    private async Task<ListItem?> FindExistingByNormalizedTitleAsync(Guid listId, string normalizedTitle, CancellationToken cancellationToken)
-    {
-        var existingItems = await _itemRepository.GetByListIdAsync(listId, "All", null, null, null, cancellationToken)
-            ?? Array.Empty<ListItem>();
-
-        return existingItems
-            .Where(item => string.Equals(GetNormalizedTitle(item), normalizedTitle, StringComparison.Ordinal))
-            .OrderBy(item => item.IsCompleted)
-            .FirstOrDefault();
-    }
-
-    private string GetNormalizedTitle(ListItem item) =>
-        string.IsNullOrWhiteSpace(item.NormalizedTitle)
-            ? _textNormalizer.NormalizeForComparison(item.Title)
-            : item.NormalizedTitle;
 
     private static ListItemDto ToDto(ListItem item, string userName) =>
         new(item.Id, item.Title, item.Quantity, item.Unit, item.Note,

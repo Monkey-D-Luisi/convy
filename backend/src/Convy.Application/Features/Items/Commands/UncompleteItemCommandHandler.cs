@@ -58,6 +58,10 @@ public class UncompleteItemCommandHandler : IRequestHandler<UncompleteItemComman
         if (!item.IsCompleted)
             return Result.Success();
 
+        var existingByTitle = await _itemRepository.ByTitleAsync(request.ListId, cancellationToken);
+        if (existingByTitle.TryGetValue(ShoppingProducts.Key(item.Title), out var existing) && !existing.IsCompleted)
+            return Result.Success();
+
         item.Uncomplete(_currentUser.UserId);
 
         await _itemRepository.SaveChangesAsync(cancellationToken);
