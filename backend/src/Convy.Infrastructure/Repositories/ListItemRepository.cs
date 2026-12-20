@@ -1,3 +1,4 @@
+using Convy.Application.Features.Items;
 using Convy.Domain.Entities;
 using Convy.Domain.Repositories;
 using Convy.Infrastructure.Persistence;
@@ -27,39 +28,41 @@ public class ListItemRepository : IListItemRepository
         DateTime? toDate = null,
         CancellationToken cancellationToken = default)
     {
-        var query = _context.ListItems.Where(i => i.ListId == listId);
+        var rows = await _context.ListItems.AsNoTracking()
+            .Where(i => i.ListId == listId && (status != "Pending" || !i.IsCompleted))
+            .ToListAsync(cancellationToken);
 
-        if (status is "Pending")
-            query = query.Where(i => !i.IsCompleted);
-        else if (status is "Completed")
-            query = query.Where(i => i.IsCompleted);
+        // Choose one current row before applying filters so an older purchase cannot resurface.
+        var current = rows
+            .OrderBy(i => i.IsCompleted)
+            .ThenByDescending(ActivityDate)
+            .ThenBy(i => i.Id)
+            .DistinctBy(i => ShoppingProducts.Key(i.Title));
+
+        if (status is "Completed")
+            current = current.Where(i => i.IsCompleted);
 
         if (createdBy.HasValue)
-            query = query.Where(i => i.CreatedBy == createdBy.Value);
+            current = current.Where(i => i.CreatedBy == createdBy.Value);
 
         if (fromDate.HasValue)
-            query = query.Where(i => i.CreatedAt >= fromDate.Value);
+            current = current.Where(i => i.CreatedAt >= fromDate.Value);
 
         if (toDate.HasValue)
-            query = query.Where(i => i.CreatedAt <= toDate.Value);
+            current = current.Where(i => i.CreatedAt <= toDate.Value);
 
-        return await query
-            .OrderByDescending(i => i.IsCompleted
-                ? i.CompletedAt ?? i.CreatedAt
-                : i.ReturnedToPendingAt ?? i.CreatedAt)
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+        return current.OrderByDescending(ActivityDate).ToList();
     }
+
+    private static DateTime ActivityDate(ListItem item) => item.IsCompleted
+        ? item.CompletedAt ?? item.CreatedAt
+        : item.ReturnedToPendingAt ?? item.CreatedAt;
 
     public async Task<IReadOnlyList<ListItem>> SearchByTitleInListAsync(Guid listId, string title, CancellationToken cancellationToken = default)
     {
-        var normalizedTitle = title.Trim().ToLowerInvariant();
-
-        return await _context.ListItems
-            .Where(i => i.ListId == listId && !i.IsCompleted)
-            .Where(i => EF.Functions.ILike(i.Title, $"%{normalizedTitle}%"))
-            .AsNoTracking()
-            .ToListAsync(cancellationToken);
+        var pending = await GetByListIdAsync(listId, "Pending", cancellationToken: cancellationToken);
+        var key = ShoppingProducts.Key(title);
+        return pending.Where(i => ShoppingProducts.Key(i.Title) == key).ToList();
     }
 
     public async Task<IReadOnlyList<string>> GetFrequentTitlesAsync(Guid householdId, string? query, int limit = 10, CancellationToken cancellationToken = default)
@@ -68,22 +71,20 @@ public class ListItemRepository : IListItemRepository
             .Where(l => l.HouseholdId == householdId)
             .Select(l => l.Id);
 
-        var titlesQuery = _context.ListItems
-            .Where(i => householdListIds.Contains(i.ListId));
-
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            var normalizedQuery = query.Trim().ToLowerInvariant();
-            titlesQuery = titlesQuery.Where(i => EF.Functions.ILike(i.Title, $"%{normalizedQuery}%"));
-        }
-
-        return await titlesQuery
-            .GroupBy(i => i.Title.ToLower())
-            .OrderByDescending(g => g.Count())
-            .Take(limit)
-            .Select(g => g.First().Title)
-            .AsNoTracking()
+        var titles = await _context.ListItems
+            .Where(i => householdListIds.Contains(i.ListId))
+            .GroupBy(i => i.Title)
+            .Select(g => new { Title = g.Key, Count = g.Count() })
             .ToListAsync(cancellationToken);
+
+        var filter = string.IsNullOrWhiteSpace(query) ? null : ShoppingProducts.Key(query);
+        return titles.GroupBy(t => ShoppingProducts.Key(t.Title))
+            .Where(g => filter is null || g.Key.Contains(filter, StringComparison.Ordinal))
+            .OrderByDescending(g => g.Sum(t => t.Count))
+            .ThenBy(g => g.Key, StringComparer.Ordinal)
+            .Take(limit)
+            .Select(g => g.OrderByDescending(t => t.Count).ThenBy(t => t.Title, StringComparer.Ordinal).First().Title)
+            .ToList();
     }
 
     public async Task AddAsync(ListItem item, CancellationToken cancellationToken = default)

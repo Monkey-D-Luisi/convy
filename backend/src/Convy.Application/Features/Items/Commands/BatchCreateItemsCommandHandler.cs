@@ -53,11 +53,7 @@ public class BatchCreateItemsCommandHandler : IRequestHandler<BatchCreateItemsCo
         if (household is null || !household.IsMember(_currentUser.UserId))
             return Result<BatchCreateResult>.Failure(Error.Forbidden("You are not a member of this household."));
 
-        var existingItems = await _itemRepository.GetByListIdAsync(request.ListId, "All", null, null, null, cancellationToken)
-            ?? Array.Empty<ListItem>();
-        var existingByTitle = existingItems
-            .GroupBy(GetNormalizedTitle, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.OrderBy(item => item.IsCompleted).First(), StringComparer.Ordinal);
+        var existingByTitle = await _itemRepository.ByTitleAsync(request.ListId, cancellationToken);
 
         var items = new List<ListItem>();
         var uncompletedItems = new List<ListItem>();
@@ -66,10 +62,11 @@ public class BatchCreateItemsCommandHandler : IRequestHandler<BatchCreateItemsCo
         {
             var title = _textNormalizer.NormalizeTitle(dto.Title);
             var normalizedTitle = _textNormalizer.NormalizeForComparison(title);
-            if (!seenInRequest.Add(normalizedTitle))
+            var key = ShoppingProducts.Key(title);
+            if (!seenInRequest.Add(key))
                 continue;
 
-            if (existingByTitle.TryGetValue(normalizedTitle, out var existing))
+            if (existingByTitle.TryGetValue(key, out var existing))
             {
                 if (existing.IsCompleted)
                 {
@@ -115,11 +112,6 @@ public class BatchCreateItemsCommandHandler : IRequestHandler<BatchCreateItemsCo
 
         return Result<BatchCreateResult>.Success(new BatchCreateResult(items.Select(i => i.Id).ToList()));
     }
-
-    private string GetNormalizedTitle(ListItem item) =>
-        string.IsNullOrWhiteSpace(item.NormalizedTitle)
-            ? _textNormalizer.NormalizeForComparison(item.Title)
-            : item.NormalizedTitle;
 
     private static ListItemDto ToDto(ListItem item, string userName) =>
         new(item.Id, item.Title, item.Quantity, item.Unit, item.Note,

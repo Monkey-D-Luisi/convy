@@ -56,6 +56,12 @@ public class UpdateShoppingItemsStatusCommandHandler : IRequestHandler<UpdateSho
         var warnings = new List<SmartWarningDto>();
         var changed = new List<ListItem>();
         var seen = new HashSet<Guid>();
+        var pendingTitles = new HashSet<string>(StringComparer.Ordinal);
+        if (request.Status == SmartItemStatus.Pending)
+        {
+            var pending = await _itemRepository.GetByListIdAsync(request.ListId, "Pending", cancellationToken: cancellationToken);
+            pendingTitles.UnionWith(pending.Select(i => ShoppingProducts.Key(i.Title)));
+        }
 
         foreach (var itemId in request.ItemIds)
         {
@@ -86,7 +92,7 @@ public class UpdateShoppingItemsStatusCommandHandler : IRequestHandler<UpdateSho
             }
             else
             {
-                if (!item.IsCompleted)
+                if (!item.IsCompleted || !pendingTitles.Add(ShoppingProducts.Key(item.Title)))
                 {
                     unchanged.Add(new SmartMatchedItemDto(item.Id, item.Title, "already_pending"));
                     continue;

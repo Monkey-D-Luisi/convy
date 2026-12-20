@@ -17,7 +17,9 @@ public static class ItemEndpoints
             .WithTags("Items")
             .RequireAuthorization();
 
-        group.MapPost("/", CreateItemWithMcpIdempotencyAsync)
+        var writes = group.MapGroup("").AddEndpointFilter(new ShoppingListWriteFilter());
+
+        writes.MapPost("/", CreateItemWithMcpIdempotencyAsync)
             .RequireAuthorization("FirebaseOnly");
 
         group.MapGet("/", async (
@@ -37,7 +39,7 @@ public static class ItemEndpoints
         })
         .RequireAuthorization(McpScopes.ItemsRead);
 
-        group.MapPut("/{itemId:guid}", async (
+        writes.MapPut("/{itemId:guid}", async (
             Guid listId,
             Guid itemId,
             UpdateItemRequest request,
@@ -52,7 +54,7 @@ public static class ItemEndpoints
         })
         .RequireAuthorization("FirebaseOnly");
 
-        group.MapDelete("/{itemId:guid}", async (
+        writes.MapDelete("/{itemId:guid}", async (
             Guid listId,
             Guid itemId,
             IMediator mediator) =>
@@ -66,17 +68,17 @@ public static class ItemEndpoints
         })
         .RequireAuthorization("FirebaseOnly");
 
-        group.MapPost("/{itemId:guid}/complete", CompleteItemWithMcpIdempotencyAsync)
+        writes.MapPost("/{itemId:guid}/complete", CompleteItemWithMcpIdempotencyAsync)
             .RequireAuthorization("FirebaseOnly");
 
-        group.MapPost("/{itemId:guid}/uncomplete", UncompleteItemWithMcpIdempotencyAsync)
+        writes.MapPost("/{itemId:guid}/uncomplete", UncompleteItemWithMcpIdempotencyAsync)
             .RequireAuthorization("FirebaseOnly");
 
-        group.MapPost("/smart-batch", SmartBatchCreateItemsWithMcpIdempotencyAsync)
+        writes.MapPost("/smart-batch", SmartBatchCreateItemsWithMcpIdempotencyAsync)
             .RequireAuthorization(McpPolicyNames.OnlyScope(McpScopes.ItemsWrite))
             .RequireRateLimiting("mcp-write");
 
-        group.MapPost("/status-batch", UpdateShoppingItemsStatusWithMcpIdempotencyAsync)
+        writes.MapPost("/status-batch", UpdateShoppingItemsStatusWithMcpIdempotencyAsync)
             .RequireAuthorization(McpPolicyNames.OnlyScope(McpScopes.ItemsWrite))
             .RequireRateLimiting("mcp-write");
 
@@ -113,7 +115,7 @@ public static class ItemEndpoints
         })
         .RequireAuthorization(McpScopes.ItemsRead);
 
-        group.MapPost("/batch", async (
+        writes.MapPost("/batch", async (
             Guid listId,
             BatchCreateItemsRequest request,
             IMediator mediator) =>

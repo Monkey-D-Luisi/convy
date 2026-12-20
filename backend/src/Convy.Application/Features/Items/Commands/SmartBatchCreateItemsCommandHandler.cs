@@ -52,10 +52,7 @@ public class SmartBatchCreateItemsCommandHandler : IRequestHandler<SmartBatchCre
         if (household is null || !household.IsMember(_currentUser.UserId))
             return Result<SmartBatchCreateItemsResult>.Failure(Error.Forbidden("You are not a member of this household."));
 
-        var existingItems = await _itemRepository.GetByListIdAsync(request.ListId, "All", null, null, null, cancellationToken);
-        var existingByTitle = existingItems
-            .GroupBy(GetNormalizedTitle, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.OrderBy(item => item.IsCompleted).First(), StringComparer.Ordinal);
+        var existingByTitle = await _itemRepository.ByTitleAsync(request.ListId, cancellationToken);
 
         var created = new List<SmartCreatedItemDto>();
         var reused = new List<SmartMatchedItemDto>();
@@ -71,22 +68,23 @@ public class SmartBatchCreateItemsCommandHandler : IRequestHandler<SmartBatchCre
         {
             var title = _textNormalizer.NormalizeTitle(input.Title);
             var normalizedTitle = _textNormalizer.NormalizeForComparison(title);
+            var key = ShoppingProducts.Key(title);
             if (normalizedTitle.Length == 0)
             {
                 rejected.Add(new SmartRejectedInputDto(input.Title, "empty_after_normalization"));
                 continue;
             }
 
-            if (seenInRequest.TryGetValue(normalizedTitle, out var duplicate))
+            if (seenInRequest.TryGetValue(key, out var duplicate))
             {
                 reused.Add(duplicate with { Reason = "duplicate_in_request" });
                 continue;
             }
 
-            if (existingByTitle.TryGetValue(normalizedTitle, out var existing))
+            if (existingByTitle.TryGetValue(key, out var existing))
             {
                 var match = new SmartMatchedItemDto(existing.Id, existing.Title, existing.IsCompleted ? "was_completed" : "already_pending");
-                seenInRequest[normalizedTitle] = match;
+                seenInRequest[key] = match;
 
                 if (HasDetailConflict(existing, input))
                 {
@@ -125,7 +123,7 @@ public class SmartBatchCreateItemsCommandHandler : IRequestHandler<SmartBatchCre
             createdEntities.Add(item);
             var createdDto = new SmartCreatedItemDto(item.Id, item.Title, item.Quantity, item.Unit, item.Note, item.Source);
             created.Add(createdDto);
-            seenInRequest[normalizedTitle] = new SmartMatchedItemDto(item.Id, item.Title, "created_in_request");
+            seenInRequest[key] = new SmartMatchedItemDto(item.Id, item.Title, "created_in_request");
         }
 
         if (createdEntities.Count > 0 || uncompletedEntities.Count > 0)
@@ -161,11 +159,6 @@ public class SmartBatchCreateItemsCommandHandler : IRequestHandler<SmartBatchCre
 
         return false;
     }
-
-    private string GetNormalizedTitle(ListItem item) =>
-        string.IsNullOrWhiteSpace(item.NormalizedTitle)
-            ? _textNormalizer.NormalizeForComparison(item.Title)
-            : item.NormalizedTitle;
 
     private static ListItemDto ToDto(ListItem item, string userName) =>
         new(item.Id, item.Title, item.Quantity, item.Unit, item.Note,
