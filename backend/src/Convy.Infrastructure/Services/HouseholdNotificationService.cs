@@ -45,33 +45,13 @@ public class HouseholdNotificationService : IHouseholdNotificationService
     {
         await _hubContext.Clients.Group(householdId.ToString())
             .SendAsync("ItemCreated", item, cancellationToken);
-
-        try
-        {
-            var (otherMemberIds, actorName) = await GetOtherMembersAndActorAsync(householdId, cancellationToken);
-            if (otherMemberIds.Count == 0) return;
-
-            var list = await _listRepository.GetByIdAsync(item.ListId, cancellationToken);
-            var listName = list?.Name ?? "the list";
-
-            _pushBatcher.EnqueueNotification(
-                otherMemberIds,
-                householdId,
-                item.ListId,
-                actorName,
-                listName,
-                item.Title,
-                NotificationCategory.ItemsAdded,
-                new Dictionary<string, string>
-                {
-                    ["type"] = "item",
-                    ["listId"] = item.ListId.ToString()
-                });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to enqueue batched push notification for household {HouseholdId}", householdId);
-        }
+        await EnqueueAdditionNotificationAsync(
+            householdId,
+            item.ListId,
+            item.Title,
+            NotificationCategory.ItemsAdded,
+            "item",
+            cancellationToken);
     }
 
     public async Task NotifyItemUpdated(Guid householdId, ListItemDto item, CancellationToken cancellationToken)
@@ -103,6 +83,13 @@ public class HouseholdNotificationService : IHouseholdNotificationService
     {
         await _hubContext.Clients.Group(householdId.ToString())
             .SendAsync("ItemUncompleted", item, cancellationToken);
+        await EnqueueAdditionNotificationAsync(
+            householdId,
+            item.ListId,
+            item.Title,
+            NotificationCategory.ItemsAdded,
+            "item",
+            cancellationToken);
     }
 
     public async Task NotifyItemDeleted(Guid householdId, Guid itemId, CancellationToken cancellationToken)
@@ -120,7 +107,7 @@ public class HouseholdNotificationService : IHouseholdNotificationService
     {
         await _hubContext.Clients.Group(householdId.ToString())
             .SendAsync("TaskCreated", task, cancellationToken);
-        await EnqueueCreatedNotificationAsync(
+        await EnqueueAdditionNotificationAsync(
             householdId,
             task.ListId,
             task.Title,
@@ -158,6 +145,13 @@ public class HouseholdNotificationService : IHouseholdNotificationService
     {
         await _hubContext.Clients.Group(householdId.ToString())
             .SendAsync("TaskUncompleted", task, cancellationToken);
+        await EnqueueAdditionNotificationAsync(
+            householdId,
+            task.ListId,
+            task.Title,
+            NotificationCategory.TasksAdded,
+            "task",
+            cancellationToken);
     }
 
     public async Task NotifyTaskDeleted(Guid householdId, Guid taskId, CancellationToken cancellationToken)
@@ -249,7 +243,7 @@ public class HouseholdNotificationService : IHouseholdNotificationService
             .SendAsync("ActivityLogged", activity, cancellationToken);
     }
 
-    private async Task EnqueueCreatedNotificationAsync(
+    private async Task EnqueueAdditionNotificationAsync(
         Guid householdId,
         Guid listId,
         string title,
@@ -281,7 +275,7 @@ public class HouseholdNotificationService : IHouseholdNotificationService
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to enqueue created push notification for household {HouseholdId}", householdId);
+            _logger.LogError(ex, "Failed to enqueue addition push notification for household {HouseholdId}", householdId);
         }
     }
 

@@ -82,6 +82,32 @@ public class SmartBatchCreateItemsCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenMatchIsAlreadyPendingOnReload_SkipsNotification()
+    {
+        var (_, list) = SetupShoppingList();
+        var existing = new ListItem("Leche", "leche", list.Id, _userId);
+        existing.Complete(_userId);
+        _itemRepository.GetByListIdAsync(list.Id, "All", null, null, null, Arg.Any<CancellationToken>())
+            .Returns([existing]);
+        _itemRepository.GetByIdAsync(existing.Id, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            existing.Uncomplete(_userId);
+            return existing;
+        });
+        var command = new SmartBatchCreateItemsCommand(list.Id, [
+            new SmartShoppingItemInput("leche", null, null, null)
+        ], ItemCreationSource.Mcp);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Uncompleted.Should().BeEmpty();
+        result.Value.Reused.Should().ContainSingle(entry => entry.Id == existing.Id && entry.Reason == "already_pending");
+        _notifications.ReceivedCalls().Should().BeEmpty();
+        _activityLogger.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_WithExistingCompletedItem_UncompletesWithoutDuplicate()
     {
         var (_, list) = SetupShoppingList();
