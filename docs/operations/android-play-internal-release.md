@@ -23,7 +23,7 @@ Workflow file:
 
 Triggers:
 
-- Automatically after the `Continuous Integration` workflow succeeds on a `push` to `master`, only when the commit changes `mobile/androidApp/build.gradle.kts`.
+- Only with explicit opt-in through `ANDROID_AUTO_PUBLISH_ENABLED=true`, automatically after the `Continuous Integration` workflow succeeds on a `push` to `master`, only when the commit changes `mobile/androidApp/build.gradle.kts`.
 - Manually through `workflow_dispatch`, publishing the current `master` ref.
 
 The workflow:
@@ -116,7 +116,7 @@ Normal path:
 1. Bump `versionCode` and `versionName` in `mobile/androidApp/build.gradle.kts`.
 2. Add a matching row to `docs/VERSIONING.md`.
 3. Merge to `master` after CI passes.
-4. The `Android Play Internal Release` workflow runs after CI succeeds and the version-file change is detected.
+4. After the merged revision passes CI, check that the publish job was skipped, then manually run `Android Play Internal Release` on `master` once. Never submit the same version code twice.
 5. Approve the `android-release` environment deployment when GitHub prompts for review.
 6. Confirm the workflow logs show the expected package, version name, version code, and track.
 7. Open Play Console and confirm the new release appears in Internal Testing.
@@ -124,8 +124,8 @@ Normal path:
 Manual re-run:
 
 1. Open GitHub Actions.
-2. Select `Android Play Internal Release`.
-3. Approve the `android-release` environment deployment.
+2. Select `Android Play Internal Release` and confirm Play has not already received the bundle.
+3. Run the workflow on `master` and approve the `android-release` environment deployment if prompted.
 
 ## Verification
 
