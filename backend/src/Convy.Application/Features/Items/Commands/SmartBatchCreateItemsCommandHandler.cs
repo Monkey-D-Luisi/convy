@@ -98,6 +98,12 @@ public class SmartBatchCreateItemsCommandHandler : IRequestHandler<SmartBatchCre
                 if (existing.IsCompleted)
                 {
                     var tracked = await _itemRepository.GetByIdAsync(existing.Id, cancellationToken);
+                    if (tracked is { IsCompleted: false })
+                    {
+                        reused.Add(match with { Reason = "already_pending" });
+                        continue;
+                    }
+
                     if (tracked is not null)
                     {
                         tracked.Uncomplete(_currentUser.UserId);

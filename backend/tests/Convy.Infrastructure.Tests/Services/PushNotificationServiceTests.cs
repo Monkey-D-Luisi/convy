@@ -146,6 +146,24 @@ public class PushNotificationServiceTests
     }
 
     [Fact]
+    public async Task SendLocalizedAsync_WhenItemsAddedIsMuted_SkipsShoppingPush()
+    {
+        var userId = Guid.NewGuid();
+        var preferences = NotificationPreferences.CreateDefault(userId);
+        preferences.Update(itemsAdded: false, tasksAdded: true, itemsCompleted: true, tasksCompleted: true,
+            taskReminders: true, itemTaskChanges: true, listChanges: true, memberChanges: true);
+        _deviceTokenRepository.GetByUserIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns([new DeviceToken(userId, "test-device", "Android")]);
+        _preferencesRepository.GetByUserIdsAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns([preferences]);
+
+        await _service.SendLocalizedAsync([userId], NotificationCategory.ItemsAdded,
+            CreateItemsAddedTemplate(), data: null, CancellationToken.None);
+
+        _messagingClient.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task SendLocalizedAsync_GroupsEnabledRecipientsByLocale()
     {
         var englishUserId = Guid.NewGuid();

@@ -92,6 +92,32 @@ public class SmartBatchCreateTasksCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenMatchIsAlreadyPendingOnReload_SkipsNotification()
+    {
+        var (_, list) = SetupTaskList();
+        var existing = new TaskItem("Limpiar cocina", "limpiar cocina", list.Id, _userId);
+        existing.Complete(_userId);
+        _taskRepository.GetByListIdAsync(list.Id, "All", null, null, null, Arg.Any<CancellationToken>())
+            .Returns([existing]);
+        _taskRepository.GetByIdAsync(existing.Id, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            existing.Uncomplete();
+            return existing;
+        });
+        var command = new SmartBatchCreateTasksCommand(list.Id, [
+            new SmartTaskInput("limpiar   cocina", null)
+        ]);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsSuccess.Should().BeTrue();
+        result.Value!.Uncompleted.Should().BeEmpty();
+        result.Value.Reused.Should().ContainSingle(entry => entry.Id == existing.Id && entry.Reason == "already_pending");
+        _notifications.ReceivedCalls().Should().BeEmpty();
+        _activityLogger.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Handle_WithCompletedMatch_UncompletesTask()
     {
         var (_, list) = SetupTaskList();

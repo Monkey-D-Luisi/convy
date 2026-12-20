@@ -55,6 +55,9 @@ public class UncompleteItemCommandHandler : IRequestHandler<UncompleteItemComman
         if (household is null || !household.IsMember(_currentUser.UserId))
             return Result.Failure(Error.Forbidden("You are not a member of this household."));
 
+        if (!item.IsCompleted)
+            return Result.Success();
+
         item.Uncomplete(_currentUser.UserId);
 
         await _itemRepository.SaveChangesAsync(cancellationToken);

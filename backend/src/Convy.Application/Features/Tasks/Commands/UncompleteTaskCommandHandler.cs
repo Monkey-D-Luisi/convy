@@ -50,6 +50,9 @@ public class UncompleteTaskCommandHandler : IRequestHandler<UncompleteTaskComman
             return Result.Failure(access.Error!);
 
         var task = access.Value!.Task;
+        if (!task.IsCompleted)
+            return Result.Success();
+
         task.Uncomplete();
 
         await _taskRepository.SaveChangesAsync(cancellationToken);
