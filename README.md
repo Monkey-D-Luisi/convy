@@ -2,7 +2,7 @@
 
 Convy is a household coordination app for shared shopping lists, tasks, activity, voice-assisted item capture, realtime updates, push notifications, and a controlled-release ChatGPT MCP integration.
 
-The repository is a monorepo. The mobile app is Android-first, the backend is ASP.NET Core, the admin/auth/MCP surfaces are separate web services, and the active hosted path is a Hetzner VPS behind Caddy.
+The repository is a monorepo. The mobile app is Android-first, the backend is ASP.NET Core, the admin/auth/MCP surfaces are separate web services, and the active hosted path uses Dokploy Traefik on a Hetzner VPS.
 
 ## Current Status
 
@@ -13,6 +13,12 @@ The repository is a monorepo. The mobile app is Android-first, the backend is AS
 - ChatGPT MCP service: `mcp.convyapp.com`
 - Legal host: `legal.convyapp.com`
 - Legacy `178.105.70.69.nip.io` hosts remain configured for already installed staging Android builds.
+
+## Safe diagnostics and releases
+
+The optional database diagnostic in `backend/query_staging.csx` only connects through the local tunnel. Inject `CONVY_STAGING_DB_PASSWORD` into that process from a local secret manager. It stops before connecting if the variable is missing. Keep values out of the repository, shell history and logs.
+
+CI scans tracked files and newly introduced commits with redaction. An Android internal release requires a manual dispatch unless a repository administrator explicitly enables `ANDROID_AUTO_PUBLISH_ENABLED`. The separate staging CD gate remains off by default.
 
 ## Tech Stack
 
@@ -27,7 +33,7 @@ The repository is a monorepo. The mobile app is Android-first, the backend is AS
 | Dashboard | Next.js 16, React 19, Firebase login, backend admin APIs |
 | OAuth app | Next.js 16 authorization and consent UI for ChatGPT MCP |
 | MCP | Node.js, TypeScript, Express, MCP SDK, Zod, JOSE |
-| Hosting | Docker Compose, Caddy, Hetzner VPS; OCI files are fallback/reference |
+| Hosting | Docker Compose, Dokploy Traefik, Hetzner VPS. OCI and Caddy files are historical references |
 | CI/CD | GitHub Actions for backend, dashboard, auth, MCP, infra, and staging deploy |
 
 ## Repository Structure
