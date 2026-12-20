@@ -33,7 +33,9 @@ public static partial class ShoppingProducts
         return WordSeparator().Split(text.Trim());
     }
 
-    [GeneratedRegex(@"\s+|(?<=\p{L})[-‐‑–](?=\p{L})")]
+    // Allow the same shorthand in speech and typing, e.g. "claras huevo" and "claras de huevo".
+    // Only skip linking words between letters. Keep qualifiers like "con" and "sin".
+    [GeneratedRegex(@"(?<=\p{L})(?:[-‐‑–]|\s+de(?:\s+los|\s+las)?\s+)(?=\p{L})|\s+")]
     private static partial Regex WordSeparator();
 
     internal static async Task<Dictionary<string, ListItem>> ByTitleAsync(

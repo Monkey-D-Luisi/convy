@@ -101,6 +101,25 @@ public class ShoppingProductTests : IDisposable
     }
 
     [Fact]
+    public async Task Batch_OmittedLinkingWordsReuseThePurchaseButDifferentQualifiersStaySeparate()
+    {
+        var existing = new ListItem("Claras huevos", _list.Id, _actor);
+        existing.Complete(_actor);
+        _db.Add(existing);
+        await _db.SaveChangesAsync();
+        var titles = new[] { "Claras de huevos", "Claras de huevo", "Huevos de los blandos", "Huevos blandos",
+            "Huevos duros", "Jabón de cocina", "Jabón de platos", "Leche con lactosa", "Leche sin lactosa" };
+        var batch = new BatchCreateItemsCommandHandler(_items, _lists, _homes, _users, _current, _push, _log);
+
+        var result = await batch.Handle(new(_list.Id, titles.Select(t => new BatchItemDto(t, null, null, null)).ToList()), default);
+
+        existing.IsCompleted.Should().BeFalse();
+        result.Value!.CreatedIds.Should().HaveCount(6);
+        (await _db.ListItems.CountAsync()).Should().Be(7);
+        await _push.Received(1).NotifyItemUncompleted(_list.HouseholdId, Arg.Any<ListItemDto>(), default);
+    }
+
+    [Fact]
     public async Task Rename_ToExistingPurchaseIsRejectedWithoutChangingEitherRow()
     {
         var bread = new ListItem("Pan", _list.Id, _actor);
