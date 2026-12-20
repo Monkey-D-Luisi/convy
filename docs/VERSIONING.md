@@ -52,6 +52,8 @@
 | 27 | 0.1.23 | 2026-05-30 | Re-upload with incremented Android version code |
 | 28 | 0.1.24 | 2026-06-06 | Home counters and duplicate item reuse |
 | 29 | 0.1.25 | 2026-06-06 | Task voice, scroll, and short-title UX fixes |
+| 30 | 0.1.26 | 2026-11-11 | Existing internal release verified in Play Console with target SDK 36 |
+| 31 | 0.1.27 | 2026-12-20 | Android notification timestamps and alignment with the Play target SDK |
 
 ## Release Procedure
 

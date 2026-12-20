@@ -70,7 +70,7 @@ Rollback uses the fixed installed controller and checksummed application journal
 ## Android Versioning
 
 Android release rules live in [VERSIONING.md](VERSIONING.md). Never reuse a `versionCode`.
-Android Play Internal Testing publication is automated by the protected `Android Play Internal Release` workflow after CI succeeds on a `master` push that changes `mobile/androidApp/build.gradle.kts`. See the [Android Play Internal Release runbook](operations/android-play-internal-release.md) for environment secrets, Play service account permissions, and the no-public-artifacts policy.
+Publish to Android Play Internal Testing manually through the protected `Android Play Internal Release` workflow after a successful `master` build. Automatic publication requires an explicit opt-in. See the [Android Play Internal Release runbook](operations/android-play-internal-release.md) for environment secrets, Play service account permissions, and the no-public-artifacts policy.
 
 Current identity:
 
@@ -82,6 +82,6 @@ applicationId = com.monkeydluisi.convy
 Current `origin/master` values:
 
 ```text
-versionCode = 29
-versionName = 0.1.25
+versionCode = 31
+versionName = 0.1.27
 ```

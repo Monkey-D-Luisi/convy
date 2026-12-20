@@ -20,14 +20,14 @@ fun ProviderFactory.envOrProperty(name: String, fallback: String): String =
 
 android {
     namespace = "com.convy"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.monkeydluisi.convy"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 29
-        versionName = "0.1.25"
+        targetSdk = 36
+        versionCode = 31
+        versionName = "0.1.27"
     }
 
     signingConfigs {
