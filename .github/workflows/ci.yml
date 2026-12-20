@@ -161,7 +161,7 @@ jobs:
 
       - name: Unit tests
         working-directory: mobile
-        run: ./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest --console=plain
+        run: ./gradlew :shared:testDebugUnitTest :composeApp:testDebugUnitTest :androidApp:testLocalDebugUnitTest --console=plain
 
       - name: Assemble local debug
         working-directory: mobile
