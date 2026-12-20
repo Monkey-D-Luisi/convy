@@ -26,6 +26,7 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
+          AUTO_PUBLISH: ${{ vars.ANDROID_AUTO_PUBLISH_ENABLED }}
           EVENT_NAME: ${{ github.event_name }}
           WORKFLOW_RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
           WORKFLOW_RUN_EVENT: ${{ github.event.workflow_run.event }}
@@ -40,7 +41,8 @@ jobs:
             exit 0
           fi
 
-          if [ "${WORKFLOW_RUN_CONCLUSION}" != "success" ] ||
+          if [ "${AUTO_PUBLISH}" != "true" ] ||
+             [ "${WORKFLOW_RUN_CONCLUSION}" != "success" ] ||
              [ "${WORKFLOW_RUN_EVENT}" != "push" ] ||
              [ "${WORKFLOW_RUN_HEAD_BRANCH}" != "master" ]; then
             echo "should_publish=false" >> "${GITHUB_OUTPUT}"
