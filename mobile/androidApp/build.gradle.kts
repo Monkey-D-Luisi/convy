@@ -101,4 +101,5 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.googleid)
+    testImplementation(kotlin("test-junit"))
 }
