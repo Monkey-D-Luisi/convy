@@ -2,46 +2,63 @@ package com.convy.app.ui.screens.listdetail
 
 import com.convy.shared.domain.model.ParsedItem
 import com.convy.shared.domain.model.ParsedTask
+import com.convy.shared.domain.model.TaskVoiceParseResult
+import com.convy.shared.domain.model.VoiceParseResult
+import com.convy.shared.domain.model.VoiceSuggestions
 import com.convy.shared.domain.repository.ItemRepository
+import com.convy.shared.domain.repository.LiveVoiceRepository
 import com.convy.shared.domain.repository.TaskRepository
+import kotlinx.coroutines.flow.Flow
 
 class ListDetailVoiceCoordinator(
     private val itemRepository: ItemRepository,
     private val taskRepository: TaskRepository,
+    private val liveRepository: LiveVoiceRepository,
 ) {
+    suspend fun parseLive(
+        isTaskList: Boolean,
+        listId: String,
+        chunks: Flow<ByteArray>,
+        onPartial: (String) -> Unit,
+    ): Result<ListDetailVoiceParseResult> =
+        liveRepository.parse(listId, isTaskList, chunks, onPartial).map { it.toUi() }
+
     suspend fun parse(
         isTaskList: Boolean,
         listId: String,
         audioData: ByteArray,
-    ): Result<ListDetailVoiceParseResult> =
-        if (isTaskList) {
-            taskRepository.parseVoiceAudio(listId, audioData).map { result ->
-                ListDetailVoiceParseResult(
-                    transcription = result.transcription,
-                    tasks = result.tasks.map { parsed ->
-                        ParsedVoiceTask(
-                            title = parsed.title,
-                            note = parsed.note,
-                            assignedToUserId = parsed.assignedToUserId,
-                            assignedToUserName = parsed.assignedToUserName,
-                            dueDate = parsed.dueDate,
-                            reminderAtUtc = parsed.reminderAtUtc,
-                            priority = parsed.priority,
-                            matchedExistingTask = parsed.matchedExistingTask,
-                        )
-                    },
-                )
-            }
+    ): Result<ListDetailVoiceParseResult> {
+        val result: Result<VoiceSuggestions> = if (isTaskList) {
+            taskRepository.parseVoiceAudio(listId, audioData)
         } else {
-            itemRepository.parseVoiceAudio(listId, audioData).map { result ->
-                ListDetailVoiceParseResult(
-                    transcription = result.transcription,
-                    items = result.items.map { parsed ->
-                        ParsedVoiceItem(parsed.title, parsed.quantity, parsed.unit, parsed.matchedExistingItem)
-                    },
-                )
-            }
+            itemRepository.parseVoiceAudio(listId, audioData)
         }
+        return result.map { it.toUi() }
+    }
+
+    private fun VoiceSuggestions.toUi(): ListDetailVoiceParseResult = when (this) {
+        is TaskVoiceParseResult -> ListDetailVoiceParseResult(
+            transcription = transcription,
+            tasks = tasks.map { parsed ->
+                ParsedVoiceTask(
+                    title = parsed.title,
+                    note = parsed.note,
+                    assignedToUserId = parsed.assignedToUserId,
+                    assignedToUserName = parsed.assignedToUserName,
+                    dueDate = parsed.dueDate,
+                    reminderAtUtc = parsed.reminderAtUtc,
+                    priority = parsed.priority,
+                    matchedExistingTask = parsed.matchedExistingTask,
+                )
+            },
+        )
+        is VoiceParseResult -> ListDetailVoiceParseResult(
+            transcription = transcription,
+            items = items.map { parsed ->
+                ParsedVoiceItem(parsed.title, parsed.quantity, parsed.unit, parsed.matchedExistingItem)
+            },
+        )
+    }
 
     suspend fun confirmItems(listId: String, selected: List<ParsedVoiceItem>): Result<Unit> {
         val parsedItems = selected.map {

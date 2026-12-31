@@ -7,7 +7,11 @@ data class ParsedItem(
     val matchedExistingItem: String? = null,
 )
 
+sealed interface VoiceSuggestions {
+    val transcription: String
+}
+
 data class VoiceParseResult(
-    val transcription: String,
+    override val transcription: String,
     val items: List<ParsedItem>,
-)
+) : VoiceSuggestions

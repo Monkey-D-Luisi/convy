@@ -2,6 +2,7 @@ package com.convy.shared.data.remote.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 @Serializable
 data class UserDto(
@@ -198,4 +199,11 @@ data class ActivityLogEntryDto(
     @SerialName("performedByName") val performedByName: String,
     @SerialName("createdAt") val createdAt: String,
     @SerialName("metadata") val metadata: String?,
+)
+
+@Serializable
+internal data class LiveVoiceEventDto(
+    val type: String,
+    val text: String? = null,
+    val data: JsonObject? = null,
 )

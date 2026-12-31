@@ -17,6 +17,11 @@ public interface IOpenAiVoiceCostEstimator
     long? EstimateMicros(VoiceParsingTelemetry telemetry);
 }
 
+public interface IVoiceParsingFailure
+{
+    VoiceParsingTelemetry? Telemetry { get; }
+}
+
 public interface IAiUsageRecorder
 {
     Task RecordAsync(AiUsageRecordRequest request, CancellationToken cancellationToken = default);
@@ -36,7 +41,16 @@ public record VoiceParsingTelemetry(
     int? CachedTokens,
     int? ReasoningTokens,
     long LatencyMs,
-    int? CacheWriteTokens = null);
+    int? CacheWriteTokens = null,
+    string? ServiceTier = null,
+    VoiceTranscriptionUsage? Transcription = null);
+
+public record VoiceTranscriptionUsage(
+    string? Model,
+    int? InputTokens,
+    int? AudioTokens,
+    int? TextTokens,
+    int? OutputTokens);
 
 public record AiUsageRecordRequest(
     Guid? HouseholdId,
@@ -53,4 +67,5 @@ public record AiUsageRecordRequest(
     int? TextTokens = null,
     double? AudioDurationSeconds = null,
     string? ErrorType = null,
-    int? CacheWriteTokens = null);
+    int? CacheWriteTokens = null,
+    string? ServiceTier = null);

@@ -31,16 +31,16 @@ internal sealed class OpenAiResponsesClient : IOpenAiResponsesClient
         CancellationToken cancellationToken)
     {
         var result = await _responsesClient.CreateResponseAsync(options, cancellationToken);
-        var response = result.Value;
-
-        return new OpenAiResponsesResult(
-            response.GetOutputText(),
-            MapUsage(response.Usage),
-            response.Model,
-            response.Status?.ToString());
+        return MapResponse(result.Value);
     }
 
-    internal static OpenAiVoiceTokenUsage? MapUsage(ResponseTokenUsage? usage)
+    internal static OpenAiResponsesResult MapResponse(ResponseResult response) =>
+        new(response.GetOutputText(),
+            MapUsage(response.Usage, response.ServiceTier?.ToString() ?? "unknown"),
+            response.Model,
+            response.Status?.ToString());
+
+    internal static OpenAiVoiceTokenUsage? MapUsage(ResponseTokenUsage? usage, string? serviceTier = null)
     {
         if (usage is null)
             return null;
@@ -58,6 +58,7 @@ internal sealed class OpenAiResponsesClient : IOpenAiResponsesClient
             usage.OutputTokenDetails?.ReasoningTokenCount,
             null,
             null,
-            cacheWrite);
+            cacheWrite,
+            serviceTier);
     }
 }

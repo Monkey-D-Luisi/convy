@@ -54,7 +54,7 @@ public class OpenAiVoiceParsingServiceTests
             new OpenAiVoiceTokenUsage(40, 0, 40, null, null, 35, 5));
         _parser.Result = new VoiceItemParsingResult(
             [new ParsedItemDto("Leche", null, null, "Leche")],
-            new OpenAiVoiceTokenUsage(100, 25, 125, 80, 3, null, null, 10),
+            new OpenAiVoiceTokenUsage(100, 25, 125, 80, 3, null, null, 10, "fast"),
             "gpt-6-luna",
             "completed");
         var service = CreateService();
@@ -70,15 +70,20 @@ public class OpenAiVoiceParsingServiceTests
         result.Telemetry.CachedTokens.Should().Be(80);
         result.Telemetry.ReasoningTokens.Should().Be(3);
         result.Telemetry.CacheWriteTokens.Should().Be(10);
+        result.Telemetry.ServiceTier.Should().Be("fast");
+        result.Telemetry.Transcription.Should().Be(new VoiceTranscriptionUsage("gpt-4o-mini-transcribe", 40, 35, 5, 0));
         result.Telemetry.AudioDurationSeconds.Should().Be(2);
         _parser.CallCount.Should().Be(1);
         _usageRecorder.Events.Should().Contain(e => e.Operation == "transcription" && e.Model == "gpt-4o-mini-transcribe" && e.Status == "success");
-        _usageRecorder.Events.Should().Contain(e => e.Operation == "parsing" && e.Model == "gpt-6-luna" && e.Status == "success" && e.InputTokens == 100 && e.CacheWriteTokens == 10 && e.ReasoningTokens == 3);
+        _usageRecorder.Events.Should().Contain(e => e.Operation == "parsing" && e.Model == "gpt-6-luna" &&
+            e.Status == "success" && e.InputTokens == 100 && e.CacheWriteTokens == 10 &&
+            e.ReasoningTokens == 3 && e.ServiceTier == "fast");
         _logger.ContainsValue(transcript).Should().BeFalse();
         _logger.Messages.Should().Contain(message => message.Contains("success"));
         _logger.StructuredValues.Should().Contain(pair => pair.Key == "Model" && Equals(pair.Value, "gpt-4o-mini-transcribe"));
         _logger.StructuredValues.Should().Contain(pair => pair.Key == "CachedTokens" && Equals(pair.Value, 80));
         _logger.StructuredValues.Should().Contain(pair => pair.Key == "ReasoningTokens" && Equals(pair.Value, 3));
+        _logger.StructuredValues.Should().Contain(pair => pair.Key == "ServiceTier" && Equals(pair.Value, "fast"));
     }
 
     [Fact]

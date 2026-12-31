@@ -13,6 +13,6 @@ data class ParsedTask(
 )
 
 data class TaskVoiceParseResult(
-    val transcription: String,
+    override val transcription: String,
     val tasks: List<ParsedTask>,
-)
+) : VoiceSuggestions

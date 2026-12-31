@@ -107,6 +107,7 @@ public class AdminMetricsReader : IAdminMetricsReader
         var lastBackup = await GetLatestBackupAsync(cancellationToken);
         var health = await GetSystemHealthAsync(cancellationToken);
         var aiFailures7d = aiUsageEvents7d.Count(e => e.Status == AiUsageStatus.Failure);
+        var estimatedAiCost7d = SumNullable(aiUsageEvents7d.Select(GetUsageCostMicros));
         var voiceFailures7d = voiceEvents7d.Count(v => v.Status != VoiceParseStatus.Success);
 
         return new AdminOverviewDto(
@@ -123,7 +124,7 @@ public class AdminMetricsReader : IAdminMetricsReader
             aiUsageEvents7d.Count(e => e.Status == AiUsageStatus.Success),
             aiFailures7d,
             voiceItemsCreated7d,
-            SumNullable(aiUsageEvents7d.Select(e => e.EstimatedCostMicros)),
+            estimatedAiCost7d,
             mcp,
             lastBackup,
             health,
@@ -146,7 +147,7 @@ public class AdminMetricsReader : IAdminMetricsReader
                 aiFailures7d,
                 Rate(aiFailures7d, aiUsageEvents7d.Count),
                 AverageNullable(aiUsageEvents7d.Select(e => (double?)e.LatencyMs)),
-                SumNullable(aiUsageEvents7d.Select(e => e.EstimatedCostMicros))),
+                estimatedAiCost7d),
             new AdminVoiceReliabilitySummaryDto(
                 voiceEvents7d.Count,
                 voiceFailures7d,
@@ -289,7 +290,7 @@ public class AdminMetricsReader : IAdminMetricsReader
                 dayEvents.Sum(e => e.AudioTokens ?? 0),
                 dayEvents.Sum(e => e.TextTokens ?? 0),
                 dayEvents.Sum(e => e.AudioDurationSeconds ?? 0),
-                SumNullable(dayEvents.Select(e => e.EstimatedCostMicros)),
+                SumNullable(dayEvents.Select(GetUsageCostMicros)),
                 AverageNullable(dayEvents.Select(e => (double?)e.LatencyMs)));
         }).ToList();
 
@@ -312,7 +313,7 @@ public class AdminMetricsReader : IAdminMetricsReader
                 group.Sum(e => e.AudioTokens ?? 0),
                 group.Sum(e => e.TextTokens ?? 0),
                 group.Sum(e => e.AudioDurationSeconds ?? 0),
-                SumNullable(group.Select(e => e.EstimatedCostMicros)),
+                SumNullable(group.Select(GetUsageCostMicros)),
                 AverageNullable(group.Select(e => (double?)e.LatencyMs))))
             .ToList();
 
@@ -329,7 +330,7 @@ public class AdminMetricsReader : IAdminMetricsReader
             events.Sum(e => e.AudioTokens ?? 0),
             events.Sum(e => e.TextTokens ?? 0),
             events.Sum(e => e.AudioDurationSeconds ?? 0),
-            SumNullable(events.Select(e => e.EstimatedCostMicros)),
+            SumNullable(events.Select(GetUsageCostMicros)),
             AverageNullable(events.Select(e => (double?)e.LatencyMs)),
             daily,
             operations);
@@ -734,6 +735,19 @@ public class AdminMetricsReader : IAdminMetricsReader
             days.Add(date);
 
         return days;
+    }
+
+    private long? GetUsageCostMicros(AiUsageEvent row)
+    {
+        if (row.EstimatedCostMicros.HasValue || row.Feature != "voice" ||
+            row.Operation is not ("transcription" or "task_transcription"))
+            return row.EstimatedCostMicros;
+
+        // Historical Mini requests can have token usage but no estimate. Never infer a duration charge.
+        var usage = new VoiceTranscriptionUsage(row.Model, row.InputTokens, row.AudioTokens,
+            row.TextTokens, row.OutputTokens);
+        var cost = OpenAiTranscriptionCost.Calculate(_configuration, seconds: null, usage);
+        return cost.HasValue ? (long)Math.Round(cost.Value, MidpointRounding.AwayFromZero) : null;
     }
 
     private static long? SumNullable(IEnumerable<long?> values)

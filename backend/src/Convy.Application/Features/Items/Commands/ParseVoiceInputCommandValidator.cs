@@ -1,3 +1,4 @@
+using Convy.Application.Common.Interfaces;
 using FluentValidation;
 
 namespace Convy.Application.Features.Items.Commands;
@@ -17,7 +18,9 @@ public class ParseVoiceAudioCommandValidator : AbstractValidator<ParseVoiceAudio
         RuleFor(x => x.Audio).NotNull().WithMessage("Audio stream is required.");
         RuleFor(x => x.FileName)
             .NotEmpty()
-            .Must(name => AllowedExtensions.Contains(Path.GetExtension(name)))
+            .Must((command, name) => command.Audio is LivePcmStream
+                ? name == LivePcmStream.FileName
+                : AllowedExtensions.Contains(Path.GetExtension(name)))
             .WithMessage("Audio format not supported. Supported formats: mp3, mp4, m4a, wav, webm, mpeg, mpga, ogg.");
 
         RuleFor(x => x.AudioLengthBytes)

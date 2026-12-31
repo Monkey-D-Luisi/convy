@@ -26,8 +26,8 @@ android {
         applicationId = "com.monkeydluisi.convy"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "0.1.27"
+        versionCode = 32
+        versionName = "0.1.28"
     }
 
     signingConfigs {

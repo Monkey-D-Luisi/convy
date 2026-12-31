@@ -161,3 +161,13 @@ fun ActivityLogEntryDto.toDomain(): ActivityLogEntry = ActivityLogEntry(
     createdAt = createdAt,
     metadata = metadata,
 )
+
+fun VoiceParseResponseDto.toDomain(): VoiceParseResult = VoiceParseResult(
+    transcription = transcription,
+    items = items.map { ParsedItem(it.title, it.quantity, it.unit, it.matchedExistingItem) },
+)
+
+fun TaskVoiceParseResponseDto.toDomain(): TaskVoiceParseResult = TaskVoiceParseResult(
+    transcription = transcription,
+    tasks = tasks.map { it.toDomain() },
+)

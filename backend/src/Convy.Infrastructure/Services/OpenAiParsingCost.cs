@@ -4,11 +4,13 @@ namespace Convy.Infrastructure.Services;
 
 internal static class OpenAiParsingCost
 {
-    internal static long? Estimate(IConfiguration configuration, int? input, int? output, int? cached, int? cacheWrite) =>
-        Calculate(configuration, input, output, cached, cacheWrite) is { } cost
+    internal static long? Estimate(IConfiguration configuration, int? input, int? output, int? cached,
+        int? cacheWrite, string? serviceTier = null) =>
+        Calculate(configuration, input, output, cached, cacheWrite, serviceTier) is { } cost
             ? (long)Math.Round(cost, MidpointRounding.AwayFromZero) : null;
 
-    internal static decimal? Calculate(IConfiguration configuration, int? input, int? output, int? cached, int? cacheWrite)
+    internal static decimal? Calculate(IConfiguration configuration, int? input, int? output, int? cached,
+        int? cacheWrite, string? serviceTier = null)
     {
         // Cached reads and cache writes are subsets of input. Reasoning is already part of output.
         if (input is < 0 || output is < 0 || cached is < 0 || cacheWrite is < 0 ||
@@ -26,7 +28,14 @@ internal static class OpenAiParsingCost
             if (price is null) return null;
             total += tokens / 1000m * price.Value;
         }
-        return total;
+
+        // The provider may serve a Fast request at Standard rates. Legacy records have no tier.
+        return serviceTier switch
+        {
+            "fast" or "priority" => total * Price(configuration, "ParsingFastMultiplier"),
+            null or "default" => total,
+            _ => null
+        };
     }
 
     internal static decimal? Price(IConfiguration configuration, string key) =>

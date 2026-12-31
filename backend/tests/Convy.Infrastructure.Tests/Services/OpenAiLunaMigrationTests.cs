@@ -107,6 +107,65 @@ public class OpenAiLunaMigrationTests
     }
 
     [Theory]
+    [InlineData("fast", "completed", 33L)]
+    [InlineData("priority", "completed", 33L)]
+    [InlineData("default", "completed", 16L)]
+    [InlineData("fast", "incomplete", 33L)]
+    [InlineData("other", "completed", null)]
+    [InlineData(null, "completed", null)]
+    public async Task MapResponse_WithReportedServiceTier_ChargesServedRateInBothEstimates(
+        string? serviceTier, string status, long? expected)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            model = "gpt-6-luna",
+            service_tier = serviceTier,
+            status,
+            output = Array.Empty<object>(),
+            usage = new
+            {
+                input_tokens = 100, output_tokens = 20, total_tokens = 120,
+                input_tokens_details = new { cached_tokens = 50, cache_write_tokens = 30 },
+                output_tokens_details = new { reasoning_tokens = 4 }
+            }
+        });
+        var response = ModelReaderWriter.Read<ResponseResult>(BinaryData.FromString(json))!;
+
+        var mapped = OpenAiResponsesClient.MapResponse(response);
+
+        mapped.Status.Should().BeEquivalentTo(status);
+        var usage = mapped.Usage!;
+        usage.ServiceTier.Should().Be(serviceTier ?? "unknown");
+        var configuration = Prices();
+        var estimate = new OpenAiVoiceCostEstimator(configuration).EstimateMicros(
+            new(VoiceParseStatus.Success, null, 1, usage.InputTokenCount, usage.OutputTokenCount,
+                usage.CachedTokenCount, usage.ReasoningTokenCount, 1, usage.CacheWriteTokenCount, usage.ServiceTier));
+        estimate.Should().Be(expected);
+        await using var context = Context();
+        await new AiUsageRecorder(context, configuration).RecordAsync(new(null, "voice", "task_parsing",
+            mapped.Model, "success", 1, usage.InputTokenCount, usage.OutputTokenCount, usage.CachedTokenCount,
+            usage.ReasoningTokenCount, CacheWriteTokens: usage.CacheWriteTokenCount, ServiceTier: usage.ServiceTier));
+        (await context.AiUsageEvents.SingleAsync()).EstimatedCostMicros.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("gpt-6-luna", "default", "default")]
+    [InlineData("custom-model", "fast", null)]
+    public async Task ParseAsync_WithServiceTierOverride_UsesAppropriateTierForBothLists(
+        string model, string tier, string? expected)
+    {
+        var options = new OpenAiVoiceParsingOptions("gpt-4o-mini-transcribe", model, ParsingServiceTier: tier);
+        var items = new FixtureResponses("""{"items":[]}""");
+        var tasks = new FixtureResponses("""{"tasks":[]}""");
+
+        await new OpenAiVoiceItemParser(items, options).ParseAsync("milk", [], default);
+        await new OpenAiVoiceTaskParser(tasks, options).ParseAsync("clean", [], "UTC", DateTimeOffset.UtcNow, default);
+
+        (items.Options!.ServiceTier?.ToString()).Should().Be(expected);
+        (tasks.Options!.ServiceTier?.ToString()).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData("transcription")]
     [InlineData("task_transcription")]
     public async Task Both_transcription_operations_use_duration_pricing(string operation)
@@ -114,6 +173,64 @@ public class OpenAiLunaMigrationTests
         await using var context = Context();
         await new AiUsageRecorder(context, Prices()).RecordAsync(new(null, "voice", operation, "gpt-4o-mini-transcribe", "success", 1, AudioDurationSeconds: 2));
         (await context.AiUsageEvents.SingleAsync()).EstimatedCostMicros.Should().Be(20);
+    }
+
+    [Theory]
+    [InlineData("transcription", null)]
+    [InlineData("task_transcription", null)]
+    [InlineData("transcription", 1.5)]
+    public async Task RecordAsync_WithMiniUsage_ChargesAudioAndTextExactlyOnce(string operation, double? seconds)
+    {
+        const string model = "gpt-4o-mini-transcribe";
+        var configuration = Prices();
+        await using var context = Context();
+        var recorder = new AiUsageRecorder(context, configuration);
+
+        await recorder.RecordAsync(new(null, "voice", operation, model, "success", 1,
+            InputTokens: 100, OutputTokens: 5, AudioTokens: 80, TextTokens: 20, AudioDurationSeconds: seconds));
+
+        var row = await context.AiUsageEvents.SingleAsync();
+        row.AudioDurationSeconds.Should().Be(seconds);
+        row.EstimatedCostMicros.Should().Be(290); // 80 × 3 + 20 × 1.25 + 5 × 5.
+        new OpenAiVoiceCostEstimator(configuration).EstimateMicros(new(VoiceParseStatus.Success,
+            seconds, 1, 100, 20, 50, 4, 1, 30, "fast", new(model, 100, 80, 20, 5))).Should().Be(323);
+    }
+
+    [Theory]
+    [InlineData("transcription", 1.5, 425L)]
+    [InlineData("task_transcription", 60d, 17000L)]
+    [InlineData("transcription", null, null)]
+    public async Task RecordAsync_WithLiveAudio_ChargesOnlyMeasuredDuration(
+        string operation, double? seconds, long? expected)
+    {
+        const string model = "gpt-live-transcribe";
+        var configuration = Prices();
+        await using var context = Context();
+        var recorder = new AiUsageRecorder(context, configuration);
+
+        await recorder.RecordAsync(new(null, "voice", operation, model, "success", 1,
+            InputTokens: 100, OutputTokens: 5, AudioTokens: 80, TextTokens: 20, AudioDurationSeconds: seconds));
+
+        (await context.AiUsageEvents.SingleAsync()).EstimatedCostMicros.Should().Be(expected);
+        new OpenAiVoiceCostEstimator(configuration).EstimateMicros(new(VoiceParseStatus.EmptyTranscription,
+            seconds, 0, null, null, null, null, 1, Transcription: new(model, 100, 80, 20, 5)))
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(80, 20, 5, 290)]
+    [InlineData(null, 20, 5, 290)]
+    [InlineData(80, null, 5, 290)]
+    [InlineData(80, 20, null, null)]
+    [InlineData(null, null, 5, null)]
+    [InlineData(80, 21, 5, null)]
+    [InlineData(-1, 101, 5, null)]
+    public void Calculate_WithPartialMiniUsage_RequiresConsistentAudioAndTextCounts(
+        int? audio, int? text, int? output, int? expected)
+    {
+        var usage = new VoiceTranscriptionUsage("gpt-4o-mini-transcribe", 100, audio, text, output);
+
+        OpenAiTranscriptionCost.Calculate(Prices(), null, usage).Should().Be(expected);
     }
 
     [Theory]
@@ -136,6 +253,7 @@ public class OpenAiLunaMigrationTests
     {
         using var json = JsonDocument.Parse(ModelReaderWriter.Write(options));
         json.RootElement.GetProperty("model").GetString().Should().Be("gpt-6-luna");
+        json.RootElement.GetProperty("service_tier").GetString().Should().Be("fast");
         json.RootElement.GetProperty("reasoning").GetProperty("effort").GetString().Should().Be("none");
         json.RootElement.GetProperty("store").GetBoolean().Should().BeFalse();
         json.RootElement.GetProperty("text").GetProperty("format").GetProperty("strict").GetBoolean().Should().BeTrue();
@@ -148,6 +266,11 @@ public class OpenAiLunaMigrationTests
         ["OpenAI:Costs:ParsingInputMicrosPer1KTokens"]="100", ["OpenAI:Costs:ParsingCachedInputMicrosPer1KTokens"]="10",
         ["OpenAI:Costs:ParsingCacheWriteMicrosPer1KTokens"]="125", ["OpenAI:Costs:ParsingOutputMicrosPer1KTokens"]="500",
         ["OpenAI:Costs:TranscriptionAudioInputMicrosPerSecond"]="10",
+        ["OpenAI:Costs:ParsingFastMultiplier"]="2",
+        ["OpenAI:Costs:LiveTranscriptionMicrosPerMinute"]="17000",
+        ["OpenAI:Costs:TranscriptionAudioInputMicrosPer1KTokens"]="3000",
+        ["OpenAI:Costs:TranscriptionTextInputMicrosPer1KTokens"]="1250",
+        ["OpenAI:Costs:TranscriptionTextOutputMicrosPer1KTokens"]="5000",
         ["OpenAI:Costs:ParsingReasoningMicrosPer1KTokens"]="999999" // Legacy configuration cannot double bill.
     }).Build();
     private static ConvyDbContext Context() => new(new DbContextOptionsBuilder<ConvyDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);

@@ -150,12 +150,7 @@ class TaskRepositoryImpl(
                 timeZoneId = TimeZone.currentSystemDefault().id,
                 now = Clock.System.now().toString(),
             )
-            Result.success(
-                TaskVoiceParseResult(
-                    transcription = response.transcription,
-                    tasks = response.tasks.map { it.toDomain() },
-                ),
-            )
+            Result.success(response.toDomain())
         } catch (e: HttpRequestTimeoutException) {
             Result.failure(Exception("The voice processing timed out. Please try again with a shorter recording."))
         } catch (e: IOException) {

@@ -23,7 +23,7 @@ public class OpenAiTaskVoiceParsingServiceTests
         {
             Result = new VoiceTaskParsingResult(
                 [],
-                new OpenAiVoiceTokenUsage(20, 5, 25, 5, 1, null, null, 10),
+                new OpenAiVoiceTokenUsage(20, 5, 25, 5, 1, null, null, 10, "default"),
                 "gpt-6-luna",
                 "parse_error"),
         };
@@ -45,6 +45,7 @@ public class OpenAiTaskVoiceParsingServiceTests
 
         usageRecorder.Events.Should().Contain(e =>
             e.Operation == "task_parsing" &&
+            e.ServiceTier == "default" &&
             e.Status == "failure" &&
             e.ErrorType == "invalid_json" && e.OutputTokens == 5 && e.ReasoningTokens == 1 && e.CacheWriteTokens == 10);
     }

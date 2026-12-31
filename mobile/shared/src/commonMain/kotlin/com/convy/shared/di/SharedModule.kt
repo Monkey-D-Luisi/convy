@@ -17,6 +17,7 @@ import io.ktor.client.*
 import io.ktor.client.plugins.*
 import io.ktor.client.plugins.api.*
 import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.client.request.*
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.http.*
@@ -40,6 +41,7 @@ val networkModule = module {
         val json = get<Json>()
         val urlProtocol = if (apiConfig.protocol == "https") URLProtocol.HTTPS else URLProtocol.HTTP
         HttpClient {
+            install(WebSockets)
             install(ContentNegotiation) {
                 json(json)
             }
@@ -66,7 +68,7 @@ val networkModule = module {
             })
             HttpResponseValidator {
                 validateResponse { response ->
-                    if (!response.status.isSuccess()) {
+                    if (!response.status.isSuccess() && response.status != HttpStatusCode.SwitchingProtocols) {
                         throw response.toApiResponseException(json)
                     }
                 }
@@ -104,6 +106,7 @@ val repositoryModule = module {
     single<ActiveHouseholdRepository> { ActiveHouseholdRepositoryImpl(get()) }
     single<ListRepository> { ListRepositoryImpl(get()) }
     single<ItemRepository> { ItemRepositoryImpl(get(), get()) }
+    single<LiveVoiceRepository> { LiveVoiceRepositoryImpl(get(), get(), get()) }
     single<TaskRepository> { TaskRepositoryImpl(get(), get()) }
     single<InviteRepository> { InviteRepositoryImpl(get()) }
     single<ActivityRepository> { ActivityRepositoryImpl(get()) }

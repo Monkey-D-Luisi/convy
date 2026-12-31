@@ -303,6 +303,7 @@ sealed interface ListDetailIntent {
     data object ToggleShoppingMode : ListDetailIntent
     data object StartRecording : ListDetailIntent
     data object StopRecording : ListDetailIntent
+    data object CancelRecording : ListDetailIntent
     data object VoicePermissionDenied : ListDetailIntent
     data object DismissVoiceSheet : ListDetailIntent
     data class ToggleVoiceItem(val index: Int) : ListDetailIntent

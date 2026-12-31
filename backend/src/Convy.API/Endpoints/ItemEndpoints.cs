@@ -135,6 +135,8 @@ public static class ItemEndpoints
         })
         .RequireAuthorization("FirebaseOnly");
 
+        group.MapLiveVoice(ListType.Shopping);
+
         group.MapPost("/parse-voice", async (
             Guid listId,
             IFormFile audio,

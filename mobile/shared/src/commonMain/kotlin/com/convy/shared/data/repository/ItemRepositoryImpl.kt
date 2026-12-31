@@ -132,14 +132,7 @@ class ItemRepositoryImpl(
     override suspend fun parseVoiceAudio(listId: String, audioData: ByteArray): Result<VoiceParseResult> =
         try {
             val response = api.parseVoiceAudio(listId, audioData)
-            Result.success(
-                VoiceParseResult(
-                    transcription = response.transcription,
-                    items = response.items.map {
-                        ParsedItem(it.title, it.quantity, it.unit, it.matchedExistingItem)
-                    },
-                ),
-            )
+            Result.success(response.toDomain())
         } catch (e: HttpRequestTimeoutException) {
             Result.failure(Exception("The voice processing timed out. Please try again with a shorter recording."))
         } catch (e: IOException) {
