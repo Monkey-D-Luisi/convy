@@ -36,81 +36,38 @@ internal sealed class OpenAiTaskVoiceParsingService : ITaskVoiceParsingService
         DateTimeOffset now,
         CancellationToken cancellationToken = default)
     {
-        var transcriptionStopwatch = Stopwatch.StartNew();
-        var transcription = await _transcriptionClient.TranscribeAsync(audio, fileName, cancellationToken);
-        transcriptionStopwatch.Stop();
-        await RecordUsageAsync(
-            householdId,
-            "task_transcription",
-            transcription.Model ?? _options.TranscriptionModel,
-            "success",
-            transcriptionStopwatch.Elapsed,
-            transcription.Usage,
-            transcription.Duration?.TotalSeconds,
-            null,
-            cancellationToken);
+        var session = new OpenAiVoiceSession(audio, householdId, _usageRecorder, _logger, cancellationToken);
+        var (transcription, _) = await session.TranscribeAsync(
+            _transcriptionClient, fileName, "task_transcription", _options.TranscriptionModel);
 
         if (string.IsNullOrWhiteSpace(transcription.Text))
             return new TaskVoiceParsingResult(string.Empty, []);
 
         var parsingStopwatch = Stopwatch.StartNew();
-        var parsed = await _taskParser.ParseAsync(
-            transcription.Text,
-            householdMembers,
-            timeZoneId,
-            now,
-            cancellationToken);
+        VoiceTaskParsingResult parsed;
+        try
+        {
+            parsed = await _taskParser.ParseAsync(transcription.Text, householdMembers, timeZoneId, now, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await session.RecordAsync("task_parsing", _options.ParsingModel, parsingStopwatch.Elapsed,
+                null, errorType: ex.GetType().Name);
+            throw;
+        }
         parsingStopwatch.Stop();
         var parseFailed = parsed.Status == "parse_error";
 
-        await RecordUsageAsync(
-            householdId,
-            "task_parsing",
-            parsed.Model ?? _options.ParsingModel,
-            parseFailed ? "failure" : "success",
-            parsingStopwatch.Elapsed,
-            parsed.Usage,
-            null,
-            parseFailed ? "invalid_json" : null,
-            cancellationToken);
+        await session.RecordAsync("task_parsing", parsed.Model ?? _options.ParsingModel, parsingStopwatch.Elapsed,
+            parsed.Usage, errorType: parseFailed ? "invalid_json" : null);
 
         _logger.LogInformation(
-            "OpenAI voice task parsing completed result={Result} taskCount={TaskCount} model={Model}",
+            "OpenAI voice task parsing completed result={Result} taskCount={TaskCount} model={Model} serviceTier={ServiceTier}",
             parseFailed ? "parse_error" : parsed.Tasks.Count == 0 ? "parse_empty" : "success",
             parsed.Tasks.Count,
-            parsed.Model);
+            parsed.Model,
+            parsed.Usage?.ServiceTier);
 
         return new TaskVoiceParsingResult(transcription.Text, parsed.Tasks);
-    }
-
-    private async Task RecordUsageAsync(
-        Guid householdId,
-        string operation,
-        string? model,
-        string status,
-        TimeSpan elapsed,
-        OpenAiVoiceTokenUsage? usage,
-        double? audioDurationSeconds,
-        string? errorType,
-        CancellationToken cancellationToken)
-    {
-        await _usageRecorder.RecordAsync(
-            new AiUsageRecordRequest(
-                householdId,
-                "voice",
-                operation,
-                model,
-                status,
-                (long)elapsed.TotalMilliseconds,
-                usage?.InputTokenCount,
-                usage?.OutputTokenCount,
-                usage?.CachedTokenCount,
-                usage?.ReasoningTokenCount,
-                usage?.AudioTokenCount,
-                usage?.TextTokenCount,
-                audioDurationSeconds,
-                errorType,
-                usage?.CacheWriteTokenCount),
-            cancellationToken);
     }
 }

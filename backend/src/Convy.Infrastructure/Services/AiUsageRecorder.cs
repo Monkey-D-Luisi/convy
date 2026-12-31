@@ -52,24 +52,13 @@ public class AiUsageRecorder : IAiUsageRecorder
 
     private long? EstimateTranscriptionMicros(AiUsageRecordRequest request)
     {
-        if (request.AudioDurationSeconds is null or < 0)
-            return null;
-
-        var price = GetPrice("TranscriptionAudioInputMicrosPerSecond");
-        return price is null
-            ? null
-            : (long)Math.Round((decimal)request.AudioDurationSeconds.Value * price.Value, MidpointRounding.AwayFromZero);
+        var usage = new VoiceTranscriptionUsage(request.Model, request.InputTokens, request.AudioTokens,
+            request.TextTokens, request.OutputTokens);
+        var price = OpenAiTranscriptionCost.Calculate(_configuration, request.AudioDurationSeconds, usage);
+        return price is { } cost ? (long)Math.Round(cost, MidpointRounding.AwayFromZero) : null;
     }
 
     private long? EstimateParsingMicros(AiUsageRecordRequest request) =>
         OpenAiParsingCost.Estimate(_configuration, request.InputTokens, request.OutputTokens,
-            request.CachedTokens, request.CacheWriteTokens);
-
-    private decimal? GetPrice(string key)
-    {
-        var value = _configuration[$"OpenAI:Costs:{key}"];
-        return decimal.TryParse(value, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var parsed)
-            && parsed >= 0 ? parsed
-            : null;
-    }
+            request.CachedTokens, request.CacheWriteTokens, request.ServiceTier);
 }

@@ -102,6 +102,8 @@
     <string name="detail_search_tasks_placeholder">Buscar tareas…</string>
     <string name="detail_voice_input">Entrada de voz</string>
     <string name="detail_stop_recording">Detener grabación</string>
+    <string name="detail_recording">Grabando…</string>
+    <string name="detail_voice_processing">Preparando sugerencias…</string>
     <string name="detail_shopping_mode">Modo compra</string>
     <string name="detail_add_item">Añadir artículo</string>
     <string name="detail_add_task">Añadir tarea</string>
@@ -135,7 +137,7 @@
     <string name="detail_task_pending">Tarea marcada como pendiente</string>
     <string name="detail_task_deleted">Tarea eliminada</string>
     <string name="detail_voice_permission_required">Se necesita permiso de micrófono para añadir entradas por voz.</string>
-    <string name="detail_recording_too_short">Grabación muy corta. Mantén el botón más tiempo.</string>
+    <string name="detail_recording_too_short">Grabación muy corta. Habla durante al menos 1,5 segundos.</string>
     <string name="detail_recording_failed">Error al iniciar la grabación</string>
     <string name="detail_no_audio">No se grabó audio</string>
     <string name="detail_no_connection">Sin conexión a internet. Revisa la red e inténtalo de nuevo.</string>

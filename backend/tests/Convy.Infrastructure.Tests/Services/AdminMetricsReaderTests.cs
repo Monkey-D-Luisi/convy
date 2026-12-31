@@ -113,6 +113,50 @@ public class AdminMetricsReaderTests
     }
 
     [Fact]
+    public async Task GetOpenAiAsync_WithHistoricalMiniUsage_EstimatesMissingCostsWithoutChangingRows()
+    {
+        await using var context = CreateContext();
+        const string mini = "gpt-4o-mini-transcribe";
+        var now = DateTime.UtcNow;
+        var day = DateOnly.FromDateTime(now);
+        var rows = new[]
+        {
+            new AiUsageEvent(null, "voice", "transcription", mini, AiUsageStatus.Success, 1, 100, 5, null, null, 80, 20, null, null),
+            new AiUsageEvent(null, "voice", "task_transcription", mini, AiUsageStatus.Success, 1, 10, 0, null, null, 8, 2, null, null),
+            new AiUsageEvent(null, "voice", "transcription", mini, AiUsageStatus.Success, 1, 100, 5, null, null, 80, 20, null, 7),
+            new AiUsageEvent(null, "voice", "transcription", mini, AiUsageStatus.Success, 1, 100, 5, null, null, null, null, 2, null),
+            new AiUsageEvent(null, "voice", "transcription", "gpt-live-transcribe", AiUsageStatus.Success, 1, 100, 5, null, null, 80, 20, 2, null),
+            new AiUsageEvent(null, "voice", "parsing", mini, AiUsageStatus.Success, 1, 100, 5, null, null, 80, 20, null, null)
+        };
+        foreach (var row in rows) SetDate(row, nameof(AiUsageEvent.CreatedAt), now);
+        context.AiUsageEvents.AddRange(rows);
+        await context.SaveChangesAsync();
+        context.ChangeTracker.Clear();
+        var reader = CreateReader(context, settings: new Dictionary<string, string?>
+        {
+            ["OpenAI:Costs:TranscriptionAudioInputMicrosPer1KTokens"] = "3000",
+            ["OpenAI:Costs:TranscriptionTextInputMicrosPer1KTokens"] = "1250",
+            ["OpenAI:Costs:TranscriptionTextOutputMicrosPer1KTokens"] = "5000",
+            ["OpenAI:Costs:TranscriptionAudioInputMicrosPerSecond"] = "10",
+            ["OpenAI:Costs:LiveTranscriptionMicrosPerMinute"] = "17000"
+        });
+
+        var usage = await reader.GetOpenAiAsync(day, day);
+        var overview = await reader.GetOverviewAsync(now);
+
+        usage.EstimatedCostMicros.Should().Be(324); // 290 + 26.5 rounded + 7 persisted.
+        usage.Days.Single().EstimatedCostMicros.Should().Be(324);
+        usage.Operations.Single(o => o.Model == mini && o.Operation == "transcription").EstimatedCostMicros.Should().Be(297);
+        usage.Operations.Single(o => o.Operation == "task_transcription").EstimatedCostMicros.Should().Be(27);
+        usage.Operations.Single(o => o.Operation == "parsing").EstimatedCostMicros.Should().BeNull();
+        usage.Operations.Single(o => o.Model == "gpt-live-transcribe").EstimatedCostMicros.Should().BeNull();
+        overview.EstimatedAiCostMicros7d.Should().Be(324);
+        overview.AiReliability.EstimatedCostMicros7d.Should().Be(324);
+        context.ChangeTracker.Entries<AiUsageEvent>().Should().BeEmpty();
+        (await context.AiUsageEvents.AsNoTracking().CountAsync(e => e.EstimatedCostMicros == null)).Should().Be(5);
+    }
+
+    [Fact]
     public async Task GetOverviewAsync_UsesAiUsageEventsForAiSummary()
     {
         await using var context = CreateContext();

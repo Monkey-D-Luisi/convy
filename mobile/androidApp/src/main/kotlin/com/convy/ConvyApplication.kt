@@ -54,7 +54,7 @@ private val platformModule = module {
     single<PushTokenProvider> { AndroidPushTokenProvider() }
     single<LocaleProvider> { AndroidLocaleProvider() }
     single<SpeechRecognizer> { AndroidSpeechRecognizer(androidContext()) }
-    single<AudioRecorder> { AndroidAudioRecorder(androidContext()) }
+    single<AudioRecorder> { AndroidAudioRecorder() }
     single<GoogleSignInHelper> { AndroidGoogleSignInHelper(androidContext()) }
     single<NetworkMonitor> { AndroidNetworkMonitor(androidContext()) }
     single<FileStorage> { AndroidFileStorage(androidContext()) }

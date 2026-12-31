@@ -45,42 +45,42 @@ public class ParseVoiceAudioCommandHandler : IRequestHandler<ParseVoiceAudioComm
         if (household is null || !household.IsMember(_currentUser.UserId))
             return Result<VoiceParsingResult>.Failure(Error.Forbidden("You are not a member of this household."));
 
+        var live = request.Audio as LivePcmStream;
         var stopwatch = Stopwatch.StartNew();
+        VoiceParsingResult result;
         try
         {
-            var result = await _voiceParsingService.ParseAudioAsync(
+            result = await _voiceParsingService.ParseAudioAsync(
                 request.Audio,
                 request.FileName,
                 household.Id,
                 cancellationToken);
-
-            stopwatch.Stop();
-            if (result.Telemetry is not null)
-            {
-                await RecordVoiceParseEventAsync(
-                    household.Id,
-                    request.AudioLengthBytes,
-                    result.Telemetry,
-                    cancellationToken);
-            }
-
-            return Result<VoiceParsingResult>.Success(result);
         }
-        catch
+        catch (Exception ex)
         {
             stopwatch.Stop();
-            var telemetry = new VoiceParsingTelemetry(
+            var telemetry = (ex as IVoiceParsingFailure)?.Telemetry ?? new VoiceParsingTelemetry(
                 VoiceParseStatus.ProviderError,
-                AudioDurationSeconds: null,
+                AudioDurationSeconds: live?.SentDuration.TotalSeconds,
                 ParsedItemsCount: 0,
                 InputTokens: null,
                 OutputTokens: null,
                 CachedTokens: null,
                 ReasoningTokens: null,
-                LatencyMs: stopwatch.ElapsedMilliseconds);
-            await RecordVoiceParseEventAsync(household.Id, request.AudioLengthBytes, telemetry, cancellationToken);
+                LatencyMs: live is null ? stopwatch.ElapsedMilliseconds : (long)(live.TimeSinceCommit?.TotalMilliseconds ?? 0),
+                Transcription: live is null ? null : new(ILiveTranscriptionClient.Model, null, null, null, null));
+            using var timeout = live is null ? null : new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await RecordVoiceParseEventAsync(household.Id, live?.SentBytes ?? request.AudioLengthBytes, telemetry,
+                timeout?.Token ?? cancellationToken);
             throw;
         }
+
+        if (result.Telemetry is not null)
+        {
+            await RecordVoiceParseEventAsync(household.Id, live?.SentBytes ?? request.AudioLengthBytes,
+                result.Telemetry, cancellationToken);
+        }
+        return Result<VoiceParsingResult>.Success(result);
     }
 
     private async Task RecordVoiceParseEventAsync(

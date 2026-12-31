@@ -102,6 +102,8 @@
     <string name="detail_search_tasks_placeholder">Search tasks…</string>
     <string name="detail_voice_input">Voice input</string>
     <string name="detail_stop_recording">Stop recording</string>
+    <string name="detail_recording">Recording…</string>
+    <string name="detail_voice_processing">Preparing suggestions…</string>
     <string name="detail_shopping_mode">Shopping mode</string>
     <string name="detail_add_item">Add item</string>
     <string name="detail_add_task">Add task</string>
@@ -135,7 +137,7 @@
     <string name="detail_task_pending">Task marked pending</string>
     <string name="detail_task_deleted">Task deleted</string>
     <string name="detail_voice_permission_required">Microphone permission is required to add entries by voice.</string>
-    <string name="detail_recording_too_short">Recording too short. Hold the button longer.</string>
+    <string name="detail_recording_too_short">Recording too short. Speak for at least 1.5 seconds.</string>
     <string name="detail_recording_failed">Failed to start recording</string>
     <string name="detail_no_audio">No audio recorded</string>
     <string name="detail_no_connection">No internet connection. Please check your network and try again.</string>

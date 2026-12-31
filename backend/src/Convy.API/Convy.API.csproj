@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Convy.API.Tests" />
     <ProjectReference Include="..\Convy.Application\Convy.Application.csproj" />
     <ProjectReference Include="..\Convy.Infrastructure\Convy.Infrastructure.csproj" />
   </ItemGroup>

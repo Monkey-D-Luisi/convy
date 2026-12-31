@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +24,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -80,6 +83,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.convy.app.generated.resources.*
 import com.convy.app.platform.PlatformBackHandler
 import com.convy.app.ui.components.ConvyAvatar
@@ -95,12 +100,14 @@ import com.convy.app.ui.components.LoadingContent
 import com.convy.app.ui.components.VoiceInputSheet
 import com.convy.app.ui.components.convyOutlinedTextFieldColors
 import com.convy.app.ui.components.convyTopAppBarColors
+import com.convy.app.ui.theme.ConvyTheme
 import com.convy.app.util.UiText
 import com.convy.app.util.formatInstantLocal
 import com.convy.app.util.formatTaskReminderLocal
 import com.convy.app.util.rememberRecordAudioPermissionState
 import com.convy.shared.domain.model.TaskPriority
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
 fun ListDetailScreen(
@@ -120,6 +127,10 @@ fun ListDetailScreen(
 
     DisposableEffect(store) {
         onDispose { store.close() }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (state.isRecording) store.processIntent(ListDetailIntent.CancelRecording)
     }
 
     PlatformBackHandler(enabled = !state.showVoiceSheet) {
@@ -441,15 +452,50 @@ private fun ListDetailBottomActions(
     val addText = stringResource(if (state.isTaskList) Res.string.detail_add_task else Res.string.detail_add_item)
 
     ConvyPrimaryBottomBar {
-        ConvyPrimaryButton(
-            onClick = { onIntent(ListDetailIntent.AddItem) },
-            modifier = Modifier.weight(1f).testTag(addText),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = addText)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(addText)
+        if (state.voiceActionMode == VoiceActionMode.Idle) {
+            ConvyPrimaryButton(
+                onClick = { onIntent(ListDetailIntent.AddItem) },
+                modifier = Modifier.weight(1f).testTag(addText),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = addText)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(addText)
+            }
+        } else {
+            IconButton(onClick = { onIntent(ListDetailIntent.CancelRecording) }) {
+                Icon(Icons.Default.Close, contentDescription = stringResource(Res.string.cancel))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(
+                        if (state.isRecording) Res.string.detail_recording else Res.string.detail_voice_processing,
+                    ),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (state.voiceTranscription.isNotBlank()) {
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+                    Text(
+                        text = state.voiceTranscription,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.heightIn(max = 80.dp).verticalScroll(scroll),
+                    )
+                }
+            }
         }
         VoiceFloatingAction(state = state, onIntent = onIntent)
+    }
+}
+
+@Preview
+@Composable
+private fun RecordingPreview() {
+    ConvyTheme {
+        ListDetailBottomActions(
+            state = ListDetailState(isRecording = true, voiceTranscription = "Two bottles of milk and some tea"),
+            onIntent = {},
+        )
     }
 }
 

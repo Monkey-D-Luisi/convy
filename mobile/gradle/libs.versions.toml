@@ -11,6 +11,7 @@ firebase-bom = "33.12.0"
 google-services = "4.4.2"
 gitlive-firebase = "2.1.0"
 activity-compose = "1.9.3"
+lifecycle = "2.8.4"
 
 [libraries]
 # Ktor Client
@@ -44,6 +45,7 @@ firebase-auth = { module = "com.google.firebase:firebase-auth" }
 firebase-messaging = { module = "com.google.firebase:firebase-messaging-ktx" }
 gitlive-firebase-auth = { module = "dev.gitlive:firebase-auth", version.ref = "gitlive-firebase" }
 activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+lifecycle-runtime-compose = { module = "org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 
 # Google Sign-In (Credential Manager)
 credentials = { module = "androidx.credentials:credentials", version = "1.5.0" }

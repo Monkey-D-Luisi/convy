@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Convy.Application.Common.Interfaces;
 using Convy.Application.Features.Items.Commands;
 
 namespace Convy.Infrastructure.Services;
@@ -16,6 +17,14 @@ internal sealed record VoiceItemParsingResult(
     OpenAiVoiceTokenUsage? Usage,
     string? Model,
     string? Status);
+
+internal sealed class InvalidVoiceItemsException(JsonException inner, string? model, OpenAiVoiceTokenUsage? usage)
+    : JsonException("Invalid voice item response.", inner), IVoiceParsingFailure
+{
+    public string? Model { get; } = model;
+    public OpenAiVoiceTokenUsage? Usage { get; } = usage;
+    public VoiceParsingTelemetry? Telemetry { get; set; }
+}
 
 internal sealed class OpenAiVoiceItemParser : IOpenAiVoiceItemParser
 {
@@ -39,12 +48,19 @@ internal sealed class OpenAiVoiceItemParser : IOpenAiVoiceItemParser
             _options.ParsingModel,
             transcription,
             existingItems,
-            _options.MaxOutputTokenCount);
+            _options.MaxOutputTokenCount,
+            _options.ParsingServiceTier);
 
         var response = await _responsesClient.CreateResponseAsync(options, cancellationToken);
-        var items = OpenAiVoiceItemsResponseParser.Parse(response.OutputText, _options.MaxParsedItems);
-
-        return new VoiceItemParsingResult(items, response.Usage, response.Model, response.Status);
+        try
+        {
+            var items = OpenAiVoiceItemsResponseParser.Parse(response.OutputText, _options.MaxParsedItems);
+            return new VoiceItemParsingResult(items, response.Usage, response.Model, response.Status);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidVoiceItemsException(ex, response.Model, response.Usage);
+        }
     }
 }
 

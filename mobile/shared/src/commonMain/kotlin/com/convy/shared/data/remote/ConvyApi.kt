@@ -207,11 +207,12 @@ class ConvyApi(private val client: HttpClient) {
             url = "api/v1/lists/$listId/items/parse-voice",
             formData = formData {
                 append("audio", audioData, Headers.build {
-                    append(HttpHeaders.ContentType, "audio/mp4")
-                    append(HttpHeaders.ContentDisposition, "filename=\"recording.m4a\"")
+                    append(HttpHeaders.ContentType, "audio/wav")
+                    append(HttpHeaders.ContentDisposition, "filename=\"recording.wav\"")
                 })
             },
         ) {
+            retry { noRetry() }
             timeout {
                 requestTimeoutMillis = 90_000
                 socketTimeoutMillis = 90_000
@@ -230,11 +231,12 @@ class ConvyApi(private val client: HttpClient) {
                 append("timeZoneId", timeZoneId)
                 append("now", now)
                 append("audio", audioData, Headers.build {
-                    append(HttpHeaders.ContentType, "audio/mp4")
-                    append(HttpHeaders.ContentDisposition, "filename=\"recording.m4a\"")
+                    append(HttpHeaders.ContentType, "audio/wav")
+                    append(HttpHeaders.ContentDisposition, "filename=\"recording.wav\"")
                 })
             },
         ) {
+            retry { noRetry() }
             timeout {
                 requestTimeoutMillis = 90_000
                 socketTimeoutMillis = 90_000

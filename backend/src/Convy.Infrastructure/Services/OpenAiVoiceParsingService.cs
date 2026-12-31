@@ -47,42 +47,12 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
             fileName,
             audioBytes);
 
+        var session = new OpenAiVoiceSession(audio, householdId, _usageRecorder, _logger, cancellationToken);
         try
         {
-            var transcriptionStopwatch = Stopwatch.StartNew();
-            VoiceTranscriptionResult transcription;
-            try
-            {
-                transcription = await _transcriptionClient.TranscribeAsync(audio, fileName, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                transcriptionStopwatch.Stop();
-                await RecordUsageAsync(
-                    householdId,
-                    "transcription",
-                    _options.TranscriptionModel,
-                    "failure",
-                    transcriptionStopwatch.Elapsed,
-                    usage: null,
-                    audioDurationSeconds: null,
-                    ex.GetType().Name,
-                    cancellationToken);
-                throw;
-            }
-            transcriptionStopwatch.Stop();
-
-            LogTranscriptionCompleted(transcription, audioBytes, transcriptionStopwatch.Elapsed);
-            await RecordUsageAsync(
-                householdId,
-                "transcription",
-                transcription.Model ?? _options.TranscriptionModel,
-                "success",
-                transcriptionStopwatch.Elapsed,
-                transcription.Usage,
-                transcription.Duration?.TotalSeconds,
-                errorType: null,
-                cancellationToken);
+            var (transcription, elapsed) = await session.TranscribeAsync(
+                _transcriptionClient, fileName, "transcription", _options.TranscriptionModel);
+            LogTranscriptionCompleted(transcription, (audio as LivePcmStream)?.SentBytes ?? audioBytes, elapsed);
 
             if (string.IsNullOrWhiteSpace(transcription.Text))
             {
@@ -91,7 +61,7 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
                 return new VoiceParsingResult(
                     string.Empty,
                     [],
-                    CreateTelemetry(VoiceParseStatus.EmptyTranscription, transcription, null, 0, totalStopwatch.Elapsed));
+                    CreateTelemetry(VoiceParseStatus.EmptyTranscription, transcription, null, 0, session.Elapsed(totalStopwatch)));
             }
 
             var existingItems = await _itemRepository.GetFrequentTitlesAsync(
@@ -109,16 +79,15 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
             catch (Exception ex)
             {
                 parsingStopwatch.Stop();
-                await RecordUsageAsync(
-                    householdId,
-                    "parsing",
-                    _options.ParsingModel,
-                    "failure",
-                    parsingStopwatch.Elapsed,
-                    usage: null,
-                    audioDurationSeconds: null,
-                    ex.GetType().Name,
-                    cancellationToken);
+                var invalid = ex as InvalidVoiceItemsException;
+                await session.RecordAsync("parsing", invalid?.Model ?? _options.ParsingModel,
+                    parsingStopwatch.Elapsed, invalid?.Usage,
+                    errorType: invalid is null ? ex.GetType().Name : "invalid_json");
+                if (invalid is not null)
+                {
+                    invalid.Telemetry = CreateTelemetry(VoiceParseStatus.ProviderError, transcription,
+                        invalid.Usage, 0, session.Elapsed(totalStopwatch));
+                }
                 throw;
             }
             parsingStopwatch.Stop();
@@ -131,16 +100,8 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
                 parsing.Model,
                 parsing.Status,
                 parsingStopwatch.Elapsed);
-            await RecordUsageAsync(
-                householdId,
-                "parsing",
-                parsing.Model ?? _options.ParsingModel,
-                "success",
-                parsingStopwatch.Elapsed,
-                parsing.Usage,
-                audioDurationSeconds: null,
-                errorType: null,
-                cancellationToken);
+            await session.RecordAsync("parsing", parsing.Model ?? _options.ParsingModel,
+                parsingStopwatch.Elapsed, parsing.Usage);
 
             totalStopwatch.Stop();
             return new VoiceParsingResult(
@@ -151,7 +112,7 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
                     transcription,
                     parsing.Usage,
                     parsing.Items.Count,
-                    totalStopwatch.Elapsed));
+                    session.Elapsed(totalStopwatch)));
         }
         catch (Exception ex)
         {
@@ -163,37 +124,6 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
                 ex.GetType().Name);
             throw;
         }
-    }
-
-    private async Task RecordUsageAsync(
-        Guid householdId,
-        string operation,
-        string? model,
-        string status,
-        TimeSpan elapsed,
-        OpenAiVoiceTokenUsage? usage,
-        double? audioDurationSeconds,
-        string? errorType,
-        CancellationToken cancellationToken)
-    {
-        var request = new AiUsageRecordRequest(
-            householdId,
-            "voice",
-            operation,
-            model,
-            status,
-            (long)elapsed.TotalMilliseconds,
-            usage?.InputTokenCount,
-            usage?.OutputTokenCount,
-            usage?.CachedTokenCount,
-            usage?.ReasoningTokenCount,
-            usage?.AudioTokenCount,
-            usage?.TextTokenCount,
-            audioDurationSeconds,
-            errorType,
-            usage?.CacheWriteTokenCount);
-
-        await _usageRecorder.RecordAsync(request, cancellationToken);
     }
 
     private static VoiceParsingTelemetry CreateTelemetry(
@@ -212,7 +142,14 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
             parsingUsage?.CachedTokenCount,
             parsingUsage?.ReasoningTokenCount,
             (long)totalElapsed.TotalMilliseconds,
-            parsingUsage?.CacheWriteTokenCount);
+            parsingUsage?.CacheWriteTokenCount,
+            parsingUsage?.ServiceTier,
+            new VoiceTranscriptionUsage(
+                transcription.Model,
+                transcription.Usage?.InputTokenCount,
+                transcription.Usage?.AudioTokenCount,
+                transcription.Usage?.TextTokenCount,
+                transcription.Usage?.OutputTokenCount));
     }
 
     private void LogTranscriptionCompleted(
@@ -244,9 +181,10 @@ internal sealed class OpenAiVoiceParsingService : IAiVoiceParsingService
         TimeSpan elapsed)
     {
         _logger.LogInformation(
-            "OpenAI voice item parsing completed result={Result} model={Model} status={Status} itemCount={ItemCount} elapsedMs={ElapsedMs} inputTokens={InputTokens} outputTokens={OutputTokens} totalTokens={TotalTokens} cachedTokens={CachedTokens} reasoningTokens={ReasoningTokens}",
+            "OpenAI voice item parsing completed result={Result} model={Model} serviceTier={ServiceTier} status={Status} itemCount={ItemCount} elapsedMs={ElapsedMs} inputTokens={InputTokens} outputTokens={OutputTokens} totalTokens={TotalTokens} cachedTokens={CachedTokens} reasoningTokens={ReasoningTokens}",
             result,
             model,
+            usage?.ServiceTier,
             status,
             itemCount,
             elapsed.TotalMilliseconds,

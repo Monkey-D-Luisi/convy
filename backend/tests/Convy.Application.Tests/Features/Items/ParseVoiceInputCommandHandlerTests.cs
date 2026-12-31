@@ -111,6 +111,34 @@ public class ParseVoiceAudioCommandHandlerTests
     }
 
     [Fact]
+    public async Task Handle_WhenLiveRequestDisconnects_RecordsSentDurationAndRethrows()
+    {
+        var listId = SetupValidListAndHousehold();
+        await using var audio = Substitute.For<LivePcmStream>();
+        using var request = new CancellationTokenSource();
+        var command = new ParseVoiceAudioCommand(listId, audio, LivePcmStream.FileName);
+        _voiceParsingService.ParseAudioAsync(audio, LivePcmStream.FileName, Arg.Any<Guid>(), request.Token)
+            .Returns(_ =>
+            {
+                audio.OnBytesSent(12_000);
+                request.Cancel();
+                return Task.FromCanceled<VoiceParsingResult>(request.Token);
+            });
+        _costEstimator.EstimateMicros(Arg.Is<VoiceParsingTelemetry>(t =>
+            t.Transcription != null && t.Transcription.Model == "gpt-live-transcribe" &&
+            t.AudioDurationSeconds == 0.25)).Returns(71);
+
+        var act = () => _handler.Handle(command, request.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        await _voiceParseEventRepository.Received(1).AddAsync(
+            Arg.Is<VoiceParseEvent>(e => e.Status == VoiceParseStatus.ProviderError &&
+                e.AudioSizeBytes == 12_000 && e.AudioDurationSeconds == 0.25 && e.EstimatedCostMicros == 71 &&
+                e.LatencyMs == 0),
+            Arg.Is<CancellationToken>(t => t.CanBeCanceled && !t.IsCancellationRequested && t != request.Token));
+    }
+
+    [Fact]
     public async Task Handle_WhenListNotFound_ReturnsNotFound()
     {
         // Arrange

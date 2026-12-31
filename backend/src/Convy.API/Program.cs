@@ -167,6 +167,14 @@ builder.Services.AddScoped<IAuthorizationHandler, AdminEmailAuthorizationHandler
 builder.Services.AddSingleton<IAuthorizationHandler, McpScopeAuthorizationHandler>();
 builder.Services.AddRateLimiter(options =>
 {
+    options.AddPolicy("live-voice", context =>
+        RateLimitPartition.GetFixedWindowLimiter(GetUserOrIpPartition(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 12,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        }));
+
     options.AddPolicy("mcp-write", context =>
         RateLimitPartition.GetFixedWindowLimiter(GetUserOrIpPartition(context), _ => new FixedWindowRateLimiterOptions
         {
@@ -241,6 +249,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
+app.UseWebSockets();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
@@ -299,7 +308,7 @@ static bool LooksLikeMcpAccessToken(string authorizationHeader)
 
 static string GetUserOrIpPartition(HttpContext context)
 {
-    var subject = context.User.FindFirst("sub")?.Value;
+    var subject = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
     return string.IsNullOrWhiteSpace(subject) ? GetIpPartition(context) : $"user:{subject}";
 }
 

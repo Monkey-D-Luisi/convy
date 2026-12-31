@@ -19,7 +19,7 @@ import org.koin.dsl.module
 val appModule = module {
     single { AppNavigator() }
     single { ListDetailEntryActions(get(), get()) }
-    single { ListDetailVoiceCoordinator(get(), get()) }
+    single { ListDetailVoiceCoordinator(get(), get(), get()) }
 
     factory { AuthStore(get(), get(), get(), get(), get()) }
     factory { StartupStore(get(), get(), get(), get(), get()) }

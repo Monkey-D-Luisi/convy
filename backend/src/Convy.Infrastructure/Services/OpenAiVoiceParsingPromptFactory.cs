@@ -98,7 +98,8 @@ internal static class OpenAiVoiceParsingPromptFactory
         string model,
         string transcription,
         IReadOnlyList<string> existingItems,
-        int maxOutputTokenCount = 1200)
+        int maxOutputTokenCount = 1200,
+        string serviceTier = "fast")
     {
         var payload = JsonSerializer.Serialize(
             new VoiceParsingPromptInput(transcription, existingItems),
@@ -107,6 +108,7 @@ internal static class OpenAiVoiceParsingPromptFactory
         var options = new CreateResponseOptions
         {
             Model = model,
+            ServiceTier = OpenAiVoiceParsingOptions.ResolveServiceTier(model, serviceTier),
             Instructions = SystemPrompt,
             StoredOutputEnabled = false,
             ReasoningOptions = new ResponseReasoningOptions { ReasoningEffortLevel = ResponseReasoningEffortLevel.None },

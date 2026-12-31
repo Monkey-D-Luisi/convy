@@ -111,7 +111,11 @@ public static class DependencyInjection
 
         var transcriptionModel = configuration["OpenAI:TranscriptionModel"] ?? "gpt-4o-mini-transcribe";
         var parsingModel = configuration["OpenAI:ParsingModel"] ?? "gpt-6-luna";
-        var openAiOptions = new OpenAiVoiceParsingOptions(transcriptionModel, parsingModel);
+        var openAiOptions = new OpenAiVoiceParsingOptions(transcriptionModel, parsingModel,
+            ParsingServiceTier: configuration["OpenAI:ParsingServiceTier"] ?? "fast");
+
+        if (configuration.GetValue("Features:LiveVoiceEnabled", true))
+            services.AddSingleton<ILiveTranscriptionClient>(new LiveTranscriptionClient(apiKey));
 
         var openAiClient = new OpenAIClient(apiKey);
 

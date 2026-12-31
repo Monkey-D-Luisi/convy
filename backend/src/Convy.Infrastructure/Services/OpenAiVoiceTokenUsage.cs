@@ -8,4 +8,5 @@ internal sealed record OpenAiVoiceTokenUsage(
     int? ReasoningTokenCount,
     int? AudioTokenCount,
     int? TextTokenCount,
-    int? CacheWriteTokenCount = null);
+    int? CacheWriteTokenCount = null,
+    string? ServiceTier = null);

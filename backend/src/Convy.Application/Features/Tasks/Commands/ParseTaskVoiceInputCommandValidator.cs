@@ -1,3 +1,4 @@
+using Convy.Application.Common.Interfaces;
 using FluentValidation;
 
 namespace Convy.Application.Features.Tasks.Commands;
@@ -19,7 +20,9 @@ public class ParseTaskVoiceAudioCommandValidator : AbstractValidator<ParseTaskVo
 
         RuleFor(x => x.FileName)
             .NotEmpty().WithMessage("Audio file name is required.")
-            .Must(fileName => SupportedExtensions.Contains(Path.GetExtension(fileName)))
+            .Must((command, name) => command.Audio is LivePcmStream
+                ? name == LivePcmStream.FileName
+                : SupportedExtensions.Contains(Path.GetExtension(name)))
             .WithMessage("Audio format not supported. Supported formats: mp3, mp4, m4a, wav, webm, mpeg, mpga, ogg.");
 
         RuleFor(x => x.TimeZoneId)

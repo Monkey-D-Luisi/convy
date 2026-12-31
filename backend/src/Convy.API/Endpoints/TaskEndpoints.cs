@@ -37,6 +37,8 @@ public static class TaskEndpoints
         group.MapPost("/", CreateTaskWithMcpIdempotencyAsync)
             .RequireAuthorization("FirebaseOnly");
 
+        group.MapLiveVoice(ListType.Tasks);
+
         group.MapPost("/parse-voice", async (
             Guid listId,
             HttpRequest request,

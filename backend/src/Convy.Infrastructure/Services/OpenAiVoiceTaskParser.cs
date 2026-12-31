@@ -47,7 +47,8 @@ internal sealed class OpenAiVoiceTaskParser : IOpenAiVoiceTaskParser
             householdMembers,
             timeZoneId,
             now,
-            _options.MaxOutputTokenCount);
+            _options.MaxOutputTokenCount,
+            _options.ParsingServiceTier);
 
         var response = await _responsesClient.CreateResponseAsync(options, cancellationToken);
         var parsedJson = OpenAiVoiceTasksResponseParser.TryParse(response.OutputText, _options.MaxParsedItems, out var tasks);

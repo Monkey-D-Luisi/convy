@@ -1,3 +1,4 @@
+using Convy.Application.Common.Interfaces;
 using OpenAI.Audio;
 
 namespace Convy.Infrastructure.Services;
@@ -25,12 +26,16 @@ internal sealed class OpenAiVoiceTranscriptionClient : IOpenAiVoiceTranscription
     private readonly AudioClient _audioClient;
     private readonly OpenAiVoiceParsingOptions _options;
 
+    private readonly ILiveTranscriptionClient? _live;
+
     public OpenAiVoiceTranscriptionClient(
         AudioClient audioClient,
-        OpenAiVoiceParsingOptions options)
+        OpenAiVoiceParsingOptions options,
+        ILiveTranscriptionClient? live = null)
     {
         _audioClient = audioClient;
         _options = options;
+        _live = live;
     }
 
     public async Task<VoiceTranscriptionResult> TranscribeAsync(
@@ -38,6 +43,15 @@ internal sealed class OpenAiVoiceTranscriptionClient : IOpenAiVoiceTranscription
         string fileName,
         CancellationToken cancellationToken)
     {
+        if (audio is LivePcmStream stream)
+        {
+            if (_live is null)
+                throw new InvalidOperationException("Live voice is disabled.");
+            var text = await _live.TranscribeAsync(stream.Frames(cancellationToken),
+                stream.PreviewAsync, stream.OnBytesSent, cancellationToken);
+            return new VoiceTranscriptionResult(text, stream.SentDuration, null, ILiveTranscriptionClient.Model, null);
+        }
+
         var options = CreateOptions();
 
         var result = await _audioClient.TranscribeAudioAsync(audio, fileName, options, cancellationToken);
@@ -45,7 +59,7 @@ internal sealed class OpenAiVoiceTranscriptionClient : IOpenAiVoiceTranscription
 
         return new VoiceTranscriptionResult(
             transcription.Text.Trim(),
-            transcription.Duration,
+            transcription.Duration ?? (transcription.Usage as AudioTranscriptionDurationUsage)?.Duration,
             transcription.Language,
             _options.TranscriptionModel,
             MapUsage(transcription.Usage));

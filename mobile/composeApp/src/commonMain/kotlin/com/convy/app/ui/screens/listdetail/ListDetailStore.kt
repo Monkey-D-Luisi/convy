@@ -11,7 +11,15 @@ import com.convy.shared.data.remote.SignalRClient
 import com.convy.shared.domain.repository.AuthRepository
 import com.convy.shared.platform.AudioRecorder
 import com.convy.shared.platform.NetworkMonitor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -21,8 +29,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Clock
 import org.jetbrains.compose.resources.StringResource
 
@@ -41,7 +52,8 @@ class ListDetailStore(
     private val authRepository: AuthRepository,
 ) : MviStore() {
     private val isTaskList = listType.equals("Tasks", ignoreCase = true)
-    private var recordingStartTime: Long = 0L
+    private var recordingStop: CompletableDeferred<Unit>? = null
+    private var voiceJob: Job? = null
     private var nextOperationId = 1L
     private val operations = mutableMapOf<Long, EntryOperation>()
     private val redoOperations = mutableMapOf<Long, EntryOperation>()
@@ -102,6 +114,7 @@ class ListDetailStore(
                 loadItems(forceFullLoading = true)
             }
             is ListDetailIntent.ToggleShoppingMode -> {
+                cancelRecording()
                 var shouldReloadItems = false
                 _state.update {
                     val transition = it.toggleShoppingMode()
@@ -113,7 +126,8 @@ class ListDetailStore(
                 }
             }
             is ListDetailIntent.StartRecording -> startRecording()
-            is ListDetailIntent.StopRecording -> stopRecording()
+            is ListDetailIntent.StopRecording -> recordingStop?.complete(Unit)
+            is ListDetailIntent.CancelRecording -> cancelRecording()
             is ListDetailIntent.VoicePermissionDenied -> scope.launch {
                 _sideEffects.emit(resourceError(Res.string.detail_voice_permission_required))
             }
@@ -304,6 +318,7 @@ class ListDetailStore(
     }
 
     private fun navigateBack() {
+        cancelRecording()
         scope.launch {
             if (commitPendingDeletes()) {
                 _sideEffects.emit(ListDetailSideEffect.NavigateBack)
@@ -400,65 +415,127 @@ class ListDetailStore(
         entryActions.delete(isTaskList, listId, itemId)
 
     private fun startRecording() {
-        try {
-            audioRecorder.startRecording()
-            recordingStartTime = Clock.System.now().toEpochMilliseconds()
-            _state.update { it.copy(isRecording = true) }
-        } catch (e: Exception) {
-            scope.launch {
-                _sideEffects.emit(repositoryError(e.message, Res.string.detail_recording_failed))
-            }
-        }
-    }
-
-    private fun stopRecording() {
-        val elapsed = Clock.System.now().toEpochMilliseconds() - recordingStartTime
-        if (elapsed < MIN_RECORDING_DURATION_MS) {
-            audioRecorder.stopRecording()
-            _state.update { it.copy(isRecording = false) }
-            scope.launch { _sideEffects.emit(resourceError(Res.string.detail_recording_too_short)) }
-            return
-        }
-
-        val audioData = audioRecorder.stopRecording()
-        _state.update { it.copy(isRecording = false, isProcessingVoice = true) }
-
-        if (audioData == null || audioData.isEmpty()) {
-            _state.update { it.copy(isProcessingVoice = false) }
-            scope.launch { _sideEffects.emit(resourceError(Res.string.detail_no_audio)) }
-            return
-        }
-
+        if (!scope.isActive || recordingStop != null || state.value.showVoiceSheet) return
         if (!networkMonitor.isCurrentlyOnline()) {
-            _state.update { it.copy(isProcessingVoice = false) }
             scope.launch { _sideEffects.emit(resourceError(Res.string.detail_no_connection)) }
             return
         }
 
-        scope.launch {
-            voiceCoordinator.parse(isTaskList, listId, audioData).fold(
-                onSuccess = { result ->
-                    if (result.transcription.isBlank()) {
-                        _state.update { it.copy(isProcessingVoice = false) }
+        val stop = CompletableDeferred<Unit>()
+        recordingStop = stop
+        _state.update { it.copy(isRecording = true, voiceTranscription = "") }
+        voiceJob = scope.launch {
+            try {
+                recordAndParse(stop)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _sideEffects.emit(resourceError(Res.string.detail_recording_failed))
+            } finally {
+                if (recordingStop === stop) resetRecording()
+            }
+        }
+    }
+
+    private suspend fun recordAndParse(stop: CompletableDeferred<Unit>): Unit = coroutineScope {
+        // Never block the microphone on a slow socket. A gap invalidates the entire live attempt.
+        val chunks = Channel<ByteArray>(capacity = 32)
+        val live = async(start = CoroutineStart.LAZY) {
+            try {
+                voiceCoordinator.parseLive(isTaskList, listId, chunks.receiveAsFlow()) { partial ->
+                    if (isActive && recordingStop === stop) {
+                        _state.update { it.copy(voiceTranscription = partial) }
+                    }
+                }.getOrNull()
+            } finally {
+                chunks.cancel()
+            }
+        }
+        try {
+            val recording = audioRecorder.record(stop) { chunk ->
+                if (chunks.trySend(chunk).isSuccess) live.start() else live.cancel()
+            }
+            ensureActive()
+            if (recording.durationMillis < MIN_RECORDING_DURATION_MS || recording.wav.isEmpty()) {
+                val error = if (recording.durationMillis == 0L || recording.wav.isEmpty()) {
+                    Res.string.detail_no_audio
+                } else {
+                    Res.string.detail_recording_too_short
+                }
+                _sideEffects.emit(resourceError(error))
+                return@coroutineScope
+            }
+
+            _state.update { it.copy(isRecording = false, isProcessingVoice = true) }
+            val streamed = if (recording.canStream) {
+                chunks.close()
+                try {
+                    withTimeoutOrNull(FINAL_TIMEOUT_MS) { live.await() }
+                } catch (_: CancellationException) {
+                    ensureActive()
+                    null
+                }
+            } else {
+                null
+            }
+            live.cancel()
+            ensureActive()
+            val result = when {
+                streamed != null -> Result.success(streamed)
+                networkMonitor.isCurrentlyOnline() -> voiceCoordinator.parse(isTaskList, listId, recording.wav)
+                else -> {
+                    _sideEffects.emit(resourceError(Res.string.detail_no_connection))
+                    return@coroutineScope
+                }
+            }
+            ensureActive()
+            result.fold(
+                onSuccess = { suggestions ->
+                    if (suggestions.transcription.isBlank()) {
                         _sideEffects.emit(resourceError(Res.string.detail_speech_not_recognized))
                     } else {
                         _state.update {
                             it.copy(
                                 isProcessingVoice = false,
-                                voiceTranscription = result.transcription,
-                                parsedVoiceItems = result.items,
-                                parsedVoiceTasks = result.tasks,
+                                voiceTranscription = suggestions.transcription,
+                                parsedVoiceItems = suggestions.items,
+                                parsedVoiceTasks = suggestions.tasks,
                                 showVoiceSheet = true,
                             )
                         }
                     }
                 },
                 onFailure = { error ->
-                    _state.update { it.copy(isProcessingVoice = false) }
                     _sideEffects.emit(repositoryError(error.message, Res.string.detail_voice_process_failed))
                 },
             )
+        } finally {
+            live.cancel()
+            chunks.cancel()
         }
+    }
+
+    private fun cancelRecording() {
+        if (recordingStop == null) return
+        voiceJob?.cancel()
+        resetRecording()
+    }
+
+    private fun resetRecording() {
+        recordingStop = null
+        voiceJob = null
+        _state.update {
+            if (it.showVoiceSheet) it else it.copy(
+                isRecording = false,
+                isProcessingVoice = false,
+                voiceTranscription = "",
+            )
+        }
+    }
+
+    override fun close() {
+        cancelRecording()
+        super.close()
     }
 
     private fun confirmVoiceItems() {
@@ -590,6 +667,7 @@ class ListDetailStore(
 
     companion object {
         private const val MIN_RECORDING_DURATION_MS = 1500L
+        private const val FINAL_TIMEOUT_MS = 8_000L
         private const val COMPLETION_EXIT_DELAY_MS = 450L
     }
 }

@@ -66,7 +66,8 @@ internal static class OpenAiTaskVoiceParsingPromptFactory
         IReadOnlyList<TaskVoiceHouseholdMember> householdMembers,
         string timeZoneId,
         DateTimeOffset now,
-        int maxOutputTokenCount = 1200)
+        int maxOutputTokenCount = 1200,
+        string serviceTier = "fast")
     {
         var payload = JsonSerializer.Serialize(
             new TaskVoicePromptInput(transcription, householdMembers, timeZoneId, now),
@@ -75,6 +76,7 @@ internal static class OpenAiTaskVoiceParsingPromptFactory
         var options = new CreateResponseOptions
         {
             Model = model,
+            ServiceTier = OpenAiVoiceParsingOptions.ResolveServiceTier(model, serviceTier),
             Instructions = SystemPrompt,
             StoredOutputEnabled = false,
             ReasoningOptions = new ResponseReasoningOptions { ReasoningEffortLevel = ResponseReasoningEffortLevel.None },
